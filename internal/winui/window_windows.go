@@ -31,7 +31,19 @@ const (
 	wsExTransparent = 0x00000020
 	wsExLayered     = 0x00080000
 
-	lwaAlpha = 0x00000002
+	lwaColorKey = 0x00000001
+
+	// transparentKeyColorRef is the near-black color the host window erases its
+	// background with. The layered window keys it out (fully transparent and
+	// click-through), and WebView2 renders with a transparent background above
+	// it, so everything outside the notch card shows the desktop.
+	transparentKeyColorRef = 0x00010001 // COLORREF 0x00BBGGRR = RGB(1, 0, 1)
+
+	gclpHbrBackground = ^uintptr(9) // -10
+	rdwInvalidate     = 0x0001
+	rdwErase          = 0x0004
+	rdwAllChildren    = 0x0080
+	rdwUpdateNow      = 0x0100
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
@@ -63,12 +75,16 @@ const (
 
 var (
 	user32                  = syscall.NewLazyDLL("user32.dll")
+	gdi32                   = syscall.NewLazyDLL("gdi32.dll")
 	dwmapi                  = syscall.NewLazyDLL("dwmapi.dll")
 	comdlg32                = syscall.NewLazyDLL("comdlg32.dll")
 	procGetWindowLongPtrW   = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
 	procSetLayeredAttr      = user32.NewProc("SetLayeredWindowAttributes")
 	procSetWindowPos        = user32.NewProc("SetWindowPos")
+	procSetClassLongPtrW    = user32.NewProc("SetClassLongPtrW")
+	procRedrawWindow        = user32.NewProc("RedrawWindow")
+	procCreateSolidBrush    = gdi32.NewProc("CreateSolidBrush")
 	procGetWindowRect       = user32.NewProc("GetWindowRect")
 	procGetCursorPos        = user32.NewProc("GetCursorPos")
 	procReleaseCapture      = user32.NewProc("ReleaseCapture")
@@ -179,7 +195,11 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	exStyle, _, _ := procGetWindowLongPtrW.Call(h, gwlExStyle)
 	newEx := (exStyle &^ wsExAppWindow) | wsExToolWindow | wsExTopMost | wsExLayered | wsExTransparent
 	procSetWindowLongPtrW.Call(h, gwlExStyle, newEx)
-	procSetLayeredAttr.Call(h, 0, 255, lwaAlpha)
+	// go-webview2 registers its window class without a background brush, which
+	// leaves the layered surface white. Erase with the key color instead.
+	brush, _, _ := procCreateSolidBrush.Call(transparentKeyColorRef)
+	procSetClassLongPtrW.Call(h, gclpHbrBackground, brush)
+	procSetLayeredAttr.Call(h, transparentKeyColorRef, 0, lwaColorKey)
 
 	// Disable DWM window shadow & rounded frame so there is no rectangular shadow halo.
 	ncDisabled := uint32(dwmncrpDisabled)
@@ -211,6 +231,7 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	}
 
 	procSetWindowPos.Call(h, hwndTopMost, uintptr(x), uintptr(y), uintptr(pxW), uintptr(pxH), swpFrameChanged|swpNoActivate)
+	procRedrawWindow.Call(h, 0, 0, rdwInvalidate|rdwErase|rdwAllChildren|rdwUpdateNow)
 }
 
 // Start begins 60Hz cursor hit-testing so hovering the top edge expands the HUD
