@@ -2,7 +2,6 @@
 
 ## Git & Version Control
 
-- **Strictly never push to `main`.** Pushing to `main` is strictly forbidden under all circumstances.
-- **Never push unless explicitly asked.** Do not run `git push` without direct instruction from the user.
+- **Never push to the `main` branch unless asked.** Do not push to `main` without explicit instruction from the user.
+- **Always ask before committing in the repo.** Always ask the user for confirmation before running `git commit`.
 - **Work only on your branch (`web-ui`).** Do not modify, commit to, or mess up `main` or the main repository state.
-- **Only commit when explicitly asked.** Do not run `git commit` unless directly requested by the user.
