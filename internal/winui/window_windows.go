@@ -6,13 +6,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 )
 
 const (
 	gwlStyle   = ^uintptr(15) // -16
+	gwlExStyle = ^uintptr(19) // -20
+
 	wsCaption  = 0x00C00000
 	wsThick    = 0x00040000
 	wsPopup    = 0x80000000
@@ -20,6 +24,10 @@ const (
 	wsMinimize = 0x00020000
 	wsClipSib  = 0x04000000
 	wsVisible  = 0x10000000
+
+	wsExToolWindow = 0x00000080
+	wsExAppWindow  = 0x00040000
+	wsExTopMost    = 0x00000008
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
@@ -34,10 +42,13 @@ const (
 	htCaption       = 2
 	swMinimize      = 6
 
-	dwmwaDarkMode   = 20
-	dwmwaCornerPref = 33
-	dwmwaBorderClr  = 34
-	dwmwcpRound     = 2
+	spiGetWorkArea = 0x0030
+
+	dwmwaDarkMode     = 20
+	dwmwaCornerPref   = 33
+	dwmwaBackdropType = 38
+	dwmwcpDoNotRound  = 1
+	dwmsbtNone        = 1
 
 	ofnFileMustExist = 0x00001000
 	ofnPathMustExist = 0x00000800
@@ -47,19 +58,46 @@ const (
 
 var (
 	user32                  = syscall.NewLazyDLL("user32.dll")
+	gdi32                   = syscall.NewLazyDLL("gdi32.dll")
 	dwmapi                  = syscall.NewLazyDLL("dwmapi.dll")
 	comdlg32                = syscall.NewLazyDLL("comdlg32.dll")
 	procGetWindowLongPtrW   = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
 	procSetWindowPos        = user32.NewProc("SetWindowPos")
+	procSetWindowRgn        = user32.NewProc("SetWindowRgn")
+	procGetWindowRect       = user32.NewProc("GetWindowRect")
+	procGetCursorPos        = user32.NewProc("GetCursorPos")
 	procReleaseCapture      = user32.NewProc("ReleaseCapture")
 	procSendMessageW        = user32.NewProc("SendMessageW")
 	procShowWindow          = user32.NewProc("ShowWindow")
 	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
+	procSystemParametersW   = user32.NewProc("SystemParametersInfoW")
+	procCreateRoundRectRgn  = gdi32.NewProc("CreateRoundRectRgn")
+	procDeleteObject        = gdi32.NewProc("DeleteObject")
 	procDwmSetWindowAttr    = dwmapi.NewProc("DwmSetWindowAttribute")
+	procDwmExtendFrame      = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
 	procGetOpenFileNameW    = comdlg32.NewProc("GetOpenFileNameW")
 	procGetSaveFileNameW    = comdlg32.NewProc("GetSaveFileNameW")
 )
+
+type margins struct {
+	Left   int32
+	Right  int32
+	Top    int32
+	Bottom int32
+}
+
+type rect struct {
+	Left   int32
+	Top    int32
+	Right  int32
+	Bottom int32
+}
+
+type point struct {
+	X int32
+	Y int32
+}
 
 type openFileNameW struct {
 	LStructSize       uint32
@@ -87,9 +125,45 @@ type openFileNameW struct {
 	FlagsEx           uint32
 }
 
-// StyleFloatingWindow strips the default Windows caption and applies Windows 11
-// rounded corners, dark mode, and subtle border matching the Clicky UI theme.
-func StyleFloatingWindow(hwnd unsafe.Pointer) {
+// NotchController manages the top-edge dynamic notch hit-testing, hover expand/collapse,
+// and OS click-through window region clipping.
+type NotchController struct {
+	mu           sync.Mutex
+	hwnd         uintptr
+	canvasW      int
+	canvasH      int
+	notchW       int
+	notchH       int
+	cardW        int
+	cardH        int
+	expanded     bool
+	pinned       bool
+	locked       bool // true when input focused, processing, or modal open
+	collapseGen  uint64
+	onStateChange func(expanded bool)
+	dispatch     func(func())
+	stopCh       chan struct{}
+}
+
+// NewNotchController creates a controller for a top-edge floating notch HUD.
+func NewNotchController(hwnd unsafe.Pointer, canvasW int, canvasH int, dispatch func(func()), onStateChange func(bool)) *NotchController {
+	nc := &NotchController{
+		hwnd:          uintptr(hwnd),
+		canvasW:       canvasW,
+		canvasH:       canvasH,
+		notchW:        152,
+		notchH:        28,
+		cardW:         560,
+		cardH:         172,
+		dispatch:      dispatch,
+		onStateChange: onStateChange,
+		stopCh:        make(chan struct{}),
+	}
+	return nc
+}
+
+// StyleNotchCanvas configures a transparent topmost frameless canvas anchored at y=0 top-center.
+func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	if hwnd == nil {
 		return
 	}
@@ -99,20 +173,235 @@ func StyleFloatingWindow(hwnd unsafe.Pointer) {
 	newStyle := (style &^ (wsCaption | wsThick)) | wsPopup | wsSysMenu | wsMinimize | wsClipSib | wsVisible
 	procSetWindowLongPtrW.Call(h, gwlStyle, newStyle)
 
+	exStyle, _, _ := procGetWindowLongPtrW.Call(h, gwlExStyle)
+	newEx := (exStyle &^ wsExAppWindow) | wsExToolWindow | wsExTopMost
+	procSetWindowLongPtrW.Call(h, gwlExStyle, newEx)
+
+	// Extend DWM glass into full client area without system backdrop box,
+	// letting WebView2 transparent pixels be 100% invisible.
+	m := margins{Left: -1, Right: -1, Top: -1, Bottom: -1}
+	procDwmExtendFrame.Call(h, uintptr(unsafe.Pointer(&m)))
+
 	dark := uint32(1)
 	procDwmSetWindowAttr.Call(h, dwmwaDarkMode, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
 
-	corner := uint32(dwmwcpRound)
-	procDwmSetWindowAttr.Call(h, dwmwaCornerPref, uintptr(unsafe.Pointer(&corner)), unsafe.Sizeof(corner))
+	noRound := uint32(dwmwcpDoNotRound)
+	procDwmSetWindowAttr.Call(h, dwmwaCornerPref, uintptr(unsafe.Pointer(&noRound)), unsafe.Sizeof(noRound))
 
-	// COLORREF is 0x00BBGGRR -> #373B39
-	border := uint32(0x00393B37)
-	procDwmSetWindowAttr.Call(h, dwmwaBorderClr, uintptr(unsafe.Pointer(&border)), unsafe.Sizeof(border))
+	noBackdrop := uint32(dwmsbtNone)
+	procDwmSetWindowAttr.Call(h, dwmwaBackdropType, uintptr(unsafe.Pointer(&noBackdrop)), unsafe.Sizeof(noBackdrop))
 
-	procSetWindowPos.Call(h, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpFrameChanged)
+	dpi := windowDPI(h)
+	pxW := int(uintptr(canvasW) * uintptr(dpi) / 96)
+	pxH := int(uintptr(canvasH) * uintptr(dpi) / 96)
+
+	var wa rect
+	procSystemParametersW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&wa)), 0)
+	workW := int(wa.Right - wa.Left)
+	x := int(wa.Left) + (workW-pxW)/2
+	y := 0
+	if workW <= pxW {
+		x = int(wa.Left)
+	}
+
+	procSetWindowPos.Call(h, hwndTopMost, uintptr(x), uintptr(y), uintptr(pxW), uintptr(pxH), swpFrameChanged)
 }
 
-// StartDrag begins native window dragging from the custom UI header bar.
+// Start begins 60Hz cursor hit-testing so hovering the top notch smoothly expands
+// the HUD and hovering out collapses it back into click-through mode.
+func (nc *NotchController) Start() {
+	nc.applyRegion(false)
+	go nc.pollLoop()
+}
+
+// Stop terminates cursor polling.
+func (nc *NotchController) Stop() {
+	select {
+	case <-nc.stopCh:
+	default:
+		close(nc.stopCh)
+	}
+}
+
+// SetCardDimensions updates the logical size of the expanded card for accurate hit-testing.
+func (nc *NotchController) SetCardDimensions(cardW int, cardH int) {
+	nc.mu.Lock()
+	nc.cardW = cardW
+	nc.cardH = cardH
+	exp := nc.expanded
+	nc.mu.Unlock()
+	if exp {
+		nc.dispatch(func() {
+			nc.applyRegion(true)
+		})
+	}
+}
+
+// SetPinned pins or unpins the expanded HUD.
+func (nc *NotchController) SetPinned(pinned bool) {
+	nc.mu.Lock()
+	nc.pinned = pinned
+	nc.mu.Unlock()
+	if pinned {
+		nc.SetExpanded(true)
+	}
+}
+
+// SetLocked prevents hover-out collapse while typing, processing, or choosing files.
+func (nc *NotchController) SetLocked(locked bool) {
+	nc.mu.Lock()
+	nc.locked = locked
+	nc.mu.Unlock()
+	if locked {
+		nc.SetExpanded(true)
+	}
+}
+
+// SetExpanded explicitly expands or collapses the notch.
+func (nc *NotchController) SetExpanded(open bool) {
+	nc.mu.Lock()
+	if nc.expanded == open {
+		nc.mu.Unlock()
+		return
+	}
+	nc.expanded = open
+	nc.collapseGen++
+	gen := nc.collapseGen
+	nc.mu.Unlock()
+
+	if open {
+		nc.dispatch(func() {
+			nc.applyRegion(true)
+			if nc.onStateChange != nil {
+				nc.onStateChange(true)
+			}
+		})
+	} else {
+		nc.dispatch(func() {
+			if nc.onStateChange != nil {
+				nc.onStateChange(false)
+			}
+		})
+		// Clip OS hit region back to the slim top notch after the CSS collapse animation completes.
+		go func(myGen uint64) {
+			time.Sleep(290 * time.Millisecond)
+			nc.mu.Lock()
+			stillClosed := !nc.expanded && nc.collapseGen == myGen
+			nc.mu.Unlock()
+			if stillClosed {
+				nc.dispatch(func() {
+					nc.applyRegion(false)
+				})
+			}
+		}(gen)
+	}
+}
+
+func (nc *NotchController) pollLoop() {
+	ticker := time.NewTicker(16 * time.Millisecond)
+	defer ticker.Stop()
+
+	var leaveSince time.Time
+	for {
+		select {
+		case <-nc.stopCh:
+			return
+		case <-ticker.C:
+			var wr rect
+			ok, _, _ := procGetWindowRect.Call(nc.hwnd, uintptr(unsafe.Pointer(&wr)))
+			if ok == 0 {
+				continue
+			}
+			var pt point
+			if okPt, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); okPt == 0 {
+				continue
+			}
+
+			dpi := windowDPI(nc.hwnd)
+			nc.mu.Lock()
+			exp := nc.expanded
+			pinned := nc.pinned
+			locked := nc.locked
+			notchW := int32(uintptr(nc.notchW) * uintptr(dpi) / 96)
+			notchH := int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
+			cardW := int32(uintptr(nc.cardW) * uintptr(dpi) / 96)
+			cardH := int32(uintptr(nc.cardH) * uintptr(dpi) / 96)
+			nc.mu.Unlock()
+
+			centerX := (wr.Left + wr.Right) / 2
+			inNotch := pt.X >= centerX-notchW/2-8 && pt.X <= centerX+notchW/2+8 &&
+				pt.Y >= wr.Top && pt.Y <= wr.Top+notchH+4
+			inCard := pt.X >= centerX-cardW/2-12 && pt.X <= centerX+cardW/2+12 &&
+				pt.Y >= wr.Top && pt.Y <= wr.Top+cardH+16
+
+			if !exp {
+				leaveSince = time.Time{}
+				if inNotch {
+					nc.SetExpanded(true)
+				}
+			} else {
+				if inCard || pinned || locked {
+					leaveSince = time.Time{}
+				} else {
+					if leaveSince.IsZero() {
+						leaveSince = time.Now()
+					} else if time.Since(leaveSince) >= 140*time.Millisecond {
+						leaveSince = time.Time{}
+						nc.SetExpanded(false)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (nc *NotchController) applyRegion(open bool) {
+	dpi := windowDPI(nc.hwnd)
+	canvasPxW := int32(uintptr(nc.canvasW) * uintptr(dpi) / 96)
+	centerX := canvasPxW / 2
+
+	nc.mu.Lock()
+	var wPx, hPx, rad int32
+	if open {
+		wPx = int32(uintptr(nc.cardW)*uintptr(dpi)/96) + 32
+		hPx = int32(uintptr(nc.cardH)*uintptr(dpi)/96) + 36
+		rad = int32(28 * uintptr(dpi) / 96)
+	} else {
+		wPx = int32(uintptr(nc.notchW) * uintptr(dpi) / 96)
+		hPx = int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
+		rad = int32(18 * uintptr(dpi) / 96)
+	}
+	nc.mu.Unlock()
+
+	left := centerX - wPx/2
+	right := centerX + wPx/2
+	// Shift top negative by radius so top corners are flush/square at y=0 while bottom corners are rounded.
+	rgn, _, _ := procCreateRoundRectRgn.Call(
+		uintptr(left),
+		uintptr(-rad),
+		uintptr(right),
+		uintptr(hPx),
+		uintptr(rad),
+		uintptr(rad),
+	)
+	if rgn != 0 {
+		ret, _, _ := procSetWindowRgn.Call(nc.hwnd, rgn, 1)
+		if ret == 0 {
+			procDeleteObject.Call(rgn)
+		}
+	}
+}
+
+func windowDPI(h uintptr) uint32 {
+	if procGetDpiForWindow.Find() == nil {
+		if d, _, _ := procGetDpiForWindow.Call(h); d > 0 {
+			return uint32(d)
+		}
+	}
+	return 96
+}
+
+// StartDrag begins native window dragging from the HUD surface.
 func StartDrag(hwnd unsafe.Pointer) {
 	if hwnd == nil {
 		return
@@ -121,41 +410,12 @@ func StartDrag(hwnd unsafe.Pointer) {
 	procSendMessageW.Call(uintptr(hwnd), wmNCLButtonDown, htCaption, 0)
 }
 
-// SetAlwaysOnTop toggles the HWND_TOPMOST window flag.
-func SetAlwaysOnTop(hwnd unsafe.Pointer, onTop bool) {
-	if hwnd == nil {
-		return
-	}
-	z := hwndNoTopMost
-	if onTop {
-		z = hwndTopMost
-	}
-	procSetWindowPos.Call(uintptr(hwnd), z, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
-}
-
 // Minimize minimizes the window to the Windows taskbar.
 func Minimize(hwnd unsafe.Pointer) {
 	if hwnd == nil {
 		return
 	}
 	procShowWindow.Call(uintptr(hwnd), swMinimize)
-}
-
-// ResizeLogical resizes the window using logical CSS pixels scaled by window DPI.
-func ResizeLogical(hwnd unsafe.Pointer, logicalW int, logicalH int) {
-	if hwnd == nil {
-		return
-	}
-	h := uintptr(hwnd)
-	dpi := uint32(96)
-	if procGetDpiForWindow.Find() == nil {
-		if d, _, _ := procGetDpiForWindow.Call(h); d > 0 {
-			dpi = uint32(d)
-		}
-	}
-	pxW := int(uintptr(logicalW) * uintptr(dpi) / 96)
-	pxH := int(uintptr(logicalH) * uintptr(dpi) / 96)
-	procSetWindowPos.Call(h, 0, 0, 0, uintptr(pxW), uintptr(pxH), swpNoMove|swpNoZOrder|swpNoActivate)
 }
 
 // PickOpenImageFile shows a native Windows Open File dialog for images.

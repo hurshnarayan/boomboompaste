@@ -4,11 +4,21 @@ package winui
 
 import "unsafe"
 
-func StyleFloatingWindow(_ unsafe.Pointer)                 {}
-func StartDrag(_ unsafe.Pointer)                           {}
-func SetAlwaysOnTop(_ unsafe.Pointer, _ bool)              {}
-func Minimize(_ unsafe.Pointer)                            {}
-func ResizeLogical(_ unsafe.Pointer, _ int, _ int)         {}
-func PickOpenImageFile(_ unsafe.Pointer) (string, bool)    { return "", false }
-func PickSaveImageFile(_ unsafe.Pointer, _, _ string) (string, bool) { return "", false }
-func RevealInExplorer(_ string) error                      { return nil }
+type NotchController struct{}
+
+func NewNotchController(_ unsafe.Pointer, _ int, _ int, _ func(func()), _ func(bool)) *NotchController {
+	return &NotchController{}
+}
+func (nc *NotchController) Start()                          {}
+func (nc *NotchController) Stop()                           {}
+func (nc *NotchController) SetCardDimensions(_ int, _ int)  {}
+func (nc *NotchController) SetPinned(_ bool)                {}
+func (nc *NotchController) SetLocked(_ bool)                {}
+func (nc *NotchController) SetExpanded(_ bool)              {}
+
+func StyleNotchCanvas(_ unsafe.Pointer, _ int, _ int)                   {}
+func StartDrag(_ unsafe.Pointer)                                          {}
+func Minimize(_ unsafe.Pointer)                                           {}
+func PickOpenImageFile(_ unsafe.Pointer) (string, bool)                   { return "", false }
+func PickSaveImageFile(_ unsafe.Pointer, _, _ string) (string, bool)      { return "", false }
+func RevealInExplorer(_ string) error                                     { return nil }

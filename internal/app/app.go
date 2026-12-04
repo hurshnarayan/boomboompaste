@@ -72,6 +72,10 @@ type WindowBridge interface {
 	HWND() unsafe.Pointer
 	Terminate()
 	Dispatch(func())
+	SetCardDimensions(w int, h int)
+	SetPinned(pinned bool)
+	SetLocked(locked bool)
+	SetExpanded(open bool)
 }
 
 // App coordinates image state, processing, clipboard, and native window actions.
@@ -217,6 +221,8 @@ func (a *App) PickFile() (SourceInfo, error) {
 	var hwnd unsafe.Pointer
 	if w != nil {
 		hwnd = w.HWND()
+		w.SetLocked(true)
+		defer w.SetLocked(false)
 	}
 
 	path, ok := winui.PickOpenImageFile(hwnd)
@@ -348,6 +354,8 @@ func (a *App) SaveAs() (string, error) {
 	var hwnd unsafe.Pointer
 	if w != nil {
 		hwnd = w.HWND()
+		w.SetLocked(true)
+		defer w.SetLocked(false)
 	}
 	suggested := filepath.Base(res.OutputPath)
 	dest, ok := winui.PickSaveImageFile(hwnd, suggested, res.OutputFormat)
@@ -404,7 +412,7 @@ func (a *App) SetAlwaysOnTop(onTop bool) {
 	w := a.window
 	a.mu.RUnlock()
 	if w != nil {
-		w.Dispatch(func() { winui.SetAlwaysOnTop(w.HWND(), onTop) })
+		w.SetPinned(onTop)
 	}
 }
 
@@ -413,7 +421,25 @@ func (a *App) ResizeWindow(width int, height int) {
 	w := a.window
 	a.mu.RUnlock()
 	if w != nil {
-		w.Dispatch(func() { winui.ResizeLogical(w.HWND(), width, height) })
+		w.SetCardDimensions(width, height)
+	}
+}
+
+func (a *App) SetInteractionLock(locked bool) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetLocked(locked)
+	}
+}
+
+func (a *App) SetExpanded(open bool) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetExpanded(open)
 	}
 }
 

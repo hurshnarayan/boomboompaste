@@ -52,7 +52,7 @@ run: build
     wsl_dir="$(wslpath -u "$win_local")/BoomBoomPaste"
     mkdir -p "$wsl_dir"
     cp dist/BoomBoomPaste.exe "$wsl_dir/BoomBoomPaste.exe"
-    cmd.exe /c start "" "$win_local\\BoomBoomPaste\\BoomBoomPaste.exe"
+    powershell.exe -NoProfile -Command "Start-Process '$win_local\\BoomBoomPaste\\BoomBoomPaste.exe'" >/dev/null 2>&1
 
 # Remove build output
 clean:
