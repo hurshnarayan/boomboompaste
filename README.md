@@ -31,4 +31,4 @@ This copies `dist/BoomBoomPaste.exe` into `%LOCALAPPDATA%\BoomBoomPaste\` and la
 
 ## Extra Upscayl Models
 
-`upscayl-lite-4x` is embedded inside `BoomBoomPaste.exe`. To add extra NCNN models (such as `upscayl-standard-4x` or `ultrasharp-4x`), place `.bin` and `.param` files in a `models` folder next to `BoomBoomPaste.exe` or inside `%LOCALAPPDATA%\BoomBoomPaste\runtime\models\`.
+`ultrasharp-4x` (the default) and `upscayl-lite-4x` are embedded inside `BoomBoomPaste.exe`. 4x-UltraSharp by Kim2091 is licensed CC BY-NC-SA 4.0, so it is non-commercial only (see `assets/models/ULTRASHARP-LICENSE.md`). To add extra NCNN models (such as `upscayl-standard-4x` or `remacri-4x`), place `.bin` and `.param` files in a `models` folder next to `BoomBoomPaste.exe` or inside `%LOCALAPPDATA%\BoomBoomPaste\runtime\models\`.

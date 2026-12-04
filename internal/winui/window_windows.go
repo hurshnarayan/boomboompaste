@@ -34,16 +34,31 @@ const (
 	lwaColorKey = 0x00000001
 
 	// transparentKeyColorRef is the near-black color the host window erases its
-	// background with. The layered window keys it out (fully transparent and
-	// click-through), and WebView2 renders with a transparent background above
-	// it, so everything outside the notch card shows the desktop.
+	// background with. The layered window keys it out, and WebView2 renders with a
+	// transparent background above it, so everything outside the notch card shows
+	// the desktop. Keyed pixels are also click-through, which is why the host
+	// paints a hit plate under the expanded card (see eraseBackground).
 	transparentKeyColorRef = 0x00010001 // COLORREF 0x00BBGGRR = RGB(1, 0, 1)
 
-	gclpHbrBackground = ^uintptr(9) // -10
-	rdwInvalidate     = 0x0001
-	rdwErase          = 0x0004
-	rdwAllChildren    = 0x0080
-	rdwUpdateNow      = 0x0100
+	// hitPlateColorRef matches --notch-bg (#050608) so the plate stays hidden
+	// behind the card while making those pixels hit-testable.
+	hitPlateColorRef = 0x00080605
+
+	// hitPlateDelay lets the CSS expand/resize transition (340ms) finish before
+	// the plate grows, so it never shows around a card that is still animating.
+	hitPlateDelay = 360 * time.Millisecond
+
+	gwlpWndProc    = ^uintptr(3) // -4
+	wmEraseBkgnd   = 0x0014
+	wmHotkey       = 0x0312
+	modControl     = 0x0002
+	modNoRepeat    = 0x4000
+	vkV            = 0x56
+	pasteHotkeyID  = 0xB0B1
+	rdwInvalidate  = 0x0001
+	rdwErase       = 0x0004
+	rdwAllChildren = 0x0080
+	rdwUpdateNow   = 0x0100
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
@@ -82,9 +97,18 @@ var (
 	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
 	procSetLayeredAttr      = user32.NewProc("SetLayeredWindowAttributes")
 	procSetWindowPos        = user32.NewProc("SetWindowPos")
-	procSetClassLongPtrW    = user32.NewProc("SetClassLongPtrW")
 	procRedrawWindow        = user32.NewProc("RedrawWindow")
+	procRegisterHotKey      = user32.NewProc("RegisterHotKey")
+	procUnregisterHotKey    = user32.NewProc("UnregisterHotKey")
+	procGetGUIThreadInfo    = user32.NewProc("GetGUIThreadInfo")
+	procIsChild             = user32.NewProc("IsChild")
+	procCallWindowProcW     = user32.NewProc("CallWindowProcW")
+	procGetClientRect       = user32.NewProc("GetClientRect")
+	procFillRect            = user32.NewProc("FillRect")
 	procCreateSolidBrush    = gdi32.NewProc("CreateSolidBrush")
+	procCreateRoundRectRgn  = gdi32.NewProc("CreateRoundRectRgn")
+	procFillRgn             = gdi32.NewProc("FillRgn")
+	procDeleteObject        = gdi32.NewProc("DeleteObject")
 	procGetWindowRect       = user32.NewProc("GetWindowRect")
 	procGetCursorPos        = user32.NewProc("GetCursorPos")
 	procReleaseCapture      = user32.NewProc("ReleaseCapture")
@@ -158,6 +182,16 @@ type NotchController struct {
 	pinned        bool
 	locked        bool
 	clickThrough  bool
+	plateW        int // logical size of the painted hit plate; 0 = none
+	plateH        int
+	plateGen      int
+	origWndProc   uintptr
+	keyBrush      uintptr
+	plateBrush    uintptr
+	pasteHotkey   bool
+	// OnPasteHotkey runs on the UI thread when Ctrl+V is pressed while the cursor
+	// is over the open card and another app has keyboard focus.
+	OnPasteHotkey func()
 	onStateChange func(expanded bool)
 	dispatch      func(func())
 	stopCh        chan struct{}
@@ -196,9 +230,7 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	newEx := (exStyle &^ wsExAppWindow) | wsExToolWindow | wsExTopMost | wsExLayered | wsExTransparent
 	procSetWindowLongPtrW.Call(h, gwlExStyle, newEx)
 	// go-webview2 registers its window class without a background brush, which
-	// leaves the layered surface white. Erase with the key color instead.
-	brush, _, _ := procCreateSolidBrush.Call(transparentKeyColorRef)
-	procSetClassLongPtrW.Call(h, gclpHbrBackground, brush)
+	// leaves the layered surface white; NotchController erases it with the key.
 	procSetLayeredAttr.Call(h, transparentKeyColorRef, 0, lwaColorKey)
 
 	// Disable DWM window shadow & rounded frame so there is no rectangular shadow halo.
@@ -231,14 +263,140 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	}
 
 	procSetWindowPos.Call(h, hwndTopMost, uintptr(x), uintptr(y), uintptr(pxW), uintptr(pxH), swpFrameChanged|swpNoActivate)
-	procRedrawWindow.Call(h, 0, 0, rdwInvalidate|rdwErase|rdwAllChildren|rdwUpdateNow)
 }
 
 // Start begins 60Hz cursor hit-testing so hovering the top edge expands the HUD
 // and moving outside restores click-through immediately.
 func (nc *NotchController) Start() {
+	nc.keyBrush, _, _ = procCreateSolidBrush.Call(transparentKeyColorRef)
+	nc.plateBrush, _, _ = procCreateSolidBrush.Call(hitPlateColorRef)
+	activeNotch = nc
+	nc.origWndProc, _, _ = procSetWindowLongPtrW.Call(nc.hwnd, gwlpWndProc, notchWndProcCallback)
+	procRedrawWindow.Call(nc.hwnd, 0, 0, rdwInvalidate|rdwErase|rdwAllChildren|rdwUpdateNow)
+
 	nc.setClickThrough(true)
 	go nc.pollLoop()
+}
+
+// activeNotch is the controller whose window uses notchWndProc (there is one window).
+var activeNotch *NotchController
+
+var notchWndProcCallback = syscall.NewCallback(notchWndProc)
+
+func notchWndProc(hwnd, msg, wp, lp uintptr) uintptr {
+	nc := activeNotch
+	if nc != nil && hwnd == nc.hwnd {
+		switch {
+		case msg == wmEraseBkgnd:
+			nc.eraseBackground(wp)
+			return 1
+		case msg == wmHotkey && wp == pasteHotkeyID:
+			if nc.OnPasteHotkey != nil {
+				nc.OnPasteHotkey()
+			}
+			return 0
+		}
+	}
+	r, _, _ := procCallWindowProcW.Call(nc.origWndProc, hwnd, msg, wp, lp)
+	return r
+}
+
+// eraseBackground fills the host surface with the transparency key, plus a
+// card-shaped plate under the expanded card so it receives mouse input.
+func (nc *NotchController) eraseBackground(hdc uintptr) {
+	var cr rect
+	procGetClientRect.Call(nc.hwnd, uintptr(unsafe.Pointer(&cr)))
+	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&cr)), nc.keyBrush)
+
+	nc.mu.Lock()
+	w, h, top := nc.plateW, nc.plateH, nc.topOffset
+	nc.mu.Unlock()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	dpi := windowDPI(nc.hwnd)
+	scale := func(v int) int32 { return int32(v * int(dpi) / 96) }
+	// Inset by 1px so antialiased card corners never reveal the plate's edge.
+	pw, ph, pt, rad := scale(w)-2, scale(h)-2, scale(top)+1, scale(30)
+	left := (cr.Right-cr.Left-pw)/2 + cr.Left
+	rgn, _, _ := procCreateRoundRectRgn.Call(uintptr(left), uintptr(pt), uintptr(left+pw+1), uintptr(pt+ph+1), uintptr(rad), uintptr(rad))
+	if rgn != 0 {
+		procFillRgn.Call(hdc, rgn, nc.plateBrush)
+		procDeleteObject.Call(rgn)
+	}
+}
+
+// updateHitPlate shows (after the card transition settles) or immediately
+// removes the hit plate to match the current expanded state and card size.
+func (nc *NotchController) updateHitPlate() {
+	nc.mu.Lock()
+	nc.plateGen++
+	gen := nc.plateGen
+	expanded := nc.expanded
+	if !expanded {
+		nc.plateW, nc.plateH = 0, 0
+	}
+	nc.mu.Unlock()
+
+	repaint := func() {
+		procRedrawWindow.Call(nc.hwnd, 0, 0, rdwInvalidate|rdwErase|rdwUpdateNow)
+	}
+	if !expanded {
+		nc.dispatch(repaint)
+		return
+	}
+	time.AfterFunc(hitPlateDelay, func() {
+		nc.mu.Lock()
+		if gen != nc.plateGen || !nc.expanded {
+			nc.mu.Unlock()
+			return
+		}
+		nc.plateW, nc.plateH = nc.cardW, nc.cardH
+		nc.mu.Unlock()
+		nc.dispatch(repaint)
+	})
+}
+
+type guiThreadInfo struct {
+	CbSize        uint32
+	Flags         uint32
+	HwndActive    uintptr
+	HwndFocus     uintptr
+	HwndCapture   uintptr
+	HwndMenuOwner uintptr
+	HwndMoveSize  uintptr
+	HwndCaret     uintptr
+	RcCaret       rect
+}
+
+// pageHasKeyboardFocus reports whether keyboard focus is inside the WebView.
+// The window can be foreground while the page itself lacks focus, in which
+// case Ctrl+V would reach nothing.
+func (nc *NotchController) pageHasKeyboardFocus() bool {
+	gti := guiThreadInfo{CbSize: uint32(unsafe.Sizeof(guiThreadInfo{}))}
+	if ok, _, _ := procGetGUIThreadInfo.Call(0, uintptr(unsafe.Pointer(&gti))); ok == 0 || gti.HwndFocus == 0 {
+		return false
+	}
+	child, _, _ := procIsChild.Call(nc.hwnd, gti.HwndFocus)
+	return child != 0
+}
+
+// setPasteHotkey claims Ctrl+V system-wide only while the cursor is over the
+// open card and the page lacks keyboard focus (the overlay never takes focus on
+// hover). When the page has focus, its own paste handler covers Ctrl+V,
+// including pasting text into the rule box. Must run on the UI thread.
+func (nc *NotchController) setPasteHotkey(on bool) {
+	if on == nc.pasteHotkey {
+		return
+	}
+	if on {
+		if ok, _, _ := procRegisterHotKey.Call(nc.hwnd, pasteHotkeyID, modControl|modNoRepeat, vkV); ok == 0 {
+			return
+		}
+	} else {
+		procUnregisterHotKey.Call(nc.hwnd, pasteHotkeyID)
+	}
+	nc.pasteHotkey = on
 }
 
 // Stop terminates cursor polling.
@@ -256,6 +414,7 @@ func (nc *NotchController) SetCardDimensions(cardW int, cardH int) {
 	nc.cardW = cardW
 	nc.cardH = cardH
 	nc.mu.Unlock()
+	nc.updateHitPlate()
 }
 
 // SetPinned pins or unpins the expanded HUD.
@@ -287,6 +446,7 @@ func (nc *NotchController) SetExpanded(open bool) {
 	}
 	nc.expanded = open
 	nc.mu.Unlock()
+	nc.updateHitPlate()
 
 	nc.dispatch(func() {
 		nc.setClickThrough(!open)
@@ -354,6 +514,7 @@ func (nc *NotchController) pollLoop() {
 				pt.Y >= wr.Top && pt.Y <= wr.Top+topOff+cardH
 
 			if !exp {
+				nc.dispatch(func() { nc.setPasteHotkey(false) })
 				leaveSince = time.Time{}
 				if inNotch {
 					nc.SetExpanded(true)
@@ -363,6 +524,7 @@ func (nc *NotchController) pollLoop() {
 				// and restore interactive events as soon as the cursor moves back onto the card.
 				nc.dispatch(func() {
 					nc.setClickThrough(!inCard)
+					nc.setPasteHotkey(inCard && !nc.pageHasKeyboardFocus())
 				})
 				if inCard || pinned || locked {
 					leaveSince = time.Time{}

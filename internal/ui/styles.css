@@ -410,6 +410,25 @@ html, body {
   opacity: 1;
 }
 
+.compare-progress {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  z-index: 6;
+}
+
+.compare-progress-fill {
+  width: 0%;
+  height: 100%;
+  background: var(--ok);
+  transition: width 0.2s ease-out;
+}
+
 .mini-tag.left { left: 6px; }
 .mini-tag.right { right: 6px; color: var(--ok); }
 

@@ -9,6 +9,8 @@ import (
 	"math/rand"
 	"os"
 	"testing"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 func makeNoisyTestPNG(w, h int) []byte {
@@ -91,5 +93,20 @@ func TestProcessWebP(t *testing.T) {
 	}
 	if !res.AllPassed {
 		t.Fatalf("expected AllPassed=true, checks=%+v", res.Checks)
+	}
+}
+
+func TestCheckUpscaleMatchesRejectsBlankOutput(t *testing.T) {
+	in, _ := png.Decode(bytes.NewReader(makeNoisyTestPNG(64, 64)))
+
+	good := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	xdraw.CatmullRom.Scale(good, good.Bounds(), in, in.Bounds(), xdraw.Src, nil)
+	if err := checkUpscaleMatches(in, good); err != nil {
+		t.Fatalf("faithful upscale rejected: %v", err)
+	}
+
+	black := image.NewRGBA(image.Rect(0, 0, 256, 256)) // all zero = black
+	if err := checkUpscaleMatches(in, black); err == nil {
+		t.Fatal("black upscale accepted")
 	}
 }
