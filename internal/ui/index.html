@@ -7,147 +7,176 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="shell" id="shell">
-    <!-- Clicky-inspired draggable header -->
-    <header class="header" id="dragBar">
-      <div class="brand-group">
-        <span class="status-dot ready" id="statusDot"></span>
-        <div class="brand-text">
-          <span class="brand-title">BoomBoomPaste</span>
-          <span class="brand-sub">Drop. Fix. Paste</span>
+  <div class="stage" id="stage">
+    <div class="vignette" id="vignette" aria-hidden="true"></div>
+    <div class="notch-card" id="notchCard">
+      <!-- Slim top notch pill visible when collapsed (and glowing Thinking pill if processing) -->
+      <div class="notch-peek" id="notchPeek">
+        <span class="peek-pill" id="peekIdlePill"></span>
+        <div class="peek-thinking hidden" id="peekThinking">
+          <span class="peek-thinking-label" id="peekThinkingLabel">Fixing</span>
+          <span class="thinking-dots" aria-hidden="true">
+            <i></i><i></i><i></i>
+          </span>
         </div>
       </div>
 
-      <div class="header-actions" id="headerActions">
-        <span class="header-status" id="headerStatus">Local GPU</span>
-        <button class="icon-btn" id="btnPin" title="Pin above other windows" aria-label="Pin window">
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9.5 2.5L13.5 6.5L11 9L10.5 12.5L3.5 5.5L7 5L9.5 2.5Z"/>
-            <path d="M5.5 10.5L2.5 13.5"/>
-          </svg>
-        </button>
-        <button class="icon-btn" id="btnMin" title="Minimize" aria-label="Minimize">
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <path d="M3.5 8.5H12.5"/>
-          </svg>
-        </button>
-        <button class="icon-btn close-btn" id="btnClose" title="Close" aria-label="Close">
-          <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <path d="M4 4L12 12M12 4L4 12"/>
-          </svg>
-        </button>
+      <!-- Full HUD body visible when expanded -->
+      <div class="notch-body" id="notchBody">
+        <div class="top-row" id="dragBar">
+          <div class="top-left">
+            <button class="icon-btn" id="btnPick" title="Choose image" aria-label="Choose image">
+              <span class="material-symbols-rounded">add_photo_alternate</span>
+            </button>
+            <button class="icon-btn" id="btnPin" title="Pin open" aria-label="Pin open">
+              <span class="material-symbols-rounded">keep</span>
+            </button>
+          </div>
+
+          <div class="top-status" id="topStatus">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="topStatusText">Local GPU</span>
+          </div>
+
+          <div class="top-right">
+            <button class="icon-btn" id="btnOptions" title="Options" aria-label="Options">
+              <span class="material-symbols-rounded">tune</span>
+            </button>
+            <button class="icon-btn close-btn" id="btnClose" title="Quit BoomBoomPaste" aria-label="Close">
+              <span class="material-symbols-rounded">close</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Idle Hero View -->
+        <section class="idle-view" id="idleView">
+          <h1 class="hero-title">BoomBoomPaste</h1>
+          <p class="hero-sub" id="heroSub">Drop an image here or press ⌘V. Drop. Fix. Paste.</p>
+
+          <div class="rule-bar idle-rule" id="idleRuleWrap">
+            <input
+              type="text"
+              id="ruleInputIdle"
+              class="rule-input"
+              placeholder="200x230 20-50kb jpg"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" class="glossy-pill-btn idle-go-btn" id="btnRunIdle" title="Process image">
+              <span>Fix</span>
+              <span class="material-symbols-rounded">arrow_forward</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Active Image / Result View -->
+        <section class="active-view hidden" id="activeView">
+          <div class="active-grid">
+            <div class="compare-wrap" id="compareWrap">
+              <img id="imgBefore" alt="Source" draggable="false" />
+              <div class="compare-after hidden" id="compareAfter">
+                <img id="imgAfter" alt="Fixed" draggable="false" />
+              </div>
+              <div class="compare-line hidden" id="compareLine">
+                <div class="compare-knob"></div>
+              </div>
+              <span class="mini-tag left hidden" id="tagBefore">Original</span>
+              <span class="mini-tag right hidden" id="tagAfter">Fixed</span>
+              <div class="compare-progress hidden" id="compareProgress">
+                <div class="compare-progress-fill" id="compareProgressFill"></div>
+              </div>
+            </div>
+
+            <div class="active-controls">
+              <div class="source-row">
+                <span class="source-meta" id="sourceMeta">No image</span>
+                <div class="text-links">
+                  <button type="button" class="text-btn" id="btnReplace">Replace</button>
+                  <button type="button" class="text-btn" id="btnPasteSwap">Paste</button>
+                </div>
+              </div>
+
+              <div class="rule-bar" id="activeRuleWrap">
+                <input
+                  type="text"
+                  id="ruleInputActive"
+                  class="rule-input"
+                  placeholder="200x230 20-50kb jpg"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" class="glossy-pill-btn fix-btn" id="btnRunActive">Fix</button>
+              </div>
+
+              <div class="live-line" id="liveLine">200x230 px | 20-50 KB | JPG</div>
+
+              <div class="result-block hidden" id="resultBlock">
+                <div class="checks-line" id="checksLine"></div>
+                <div class="engine-line" id="engineLine"></div>
+                <div class="action-row">
+                  <button type="button" class="action-pill primary" id="btnCopy" title="Copy processed file to clipboard">
+                    <span class="material-symbols-rounded">content_copy</span>
+                    <span id="btnCopyLabel">Copied</span>
+                  </button>
+                  <button type="button" class="action-pill" id="btnSave" title="Save processed image">
+                    <span class="material-symbols-rounded">download</span>
+                    <span>Save</span>
+                  </button>
+                  <button type="button" class="action-pill" id="btnReveal" title="Reveal file in folder">
+                    <span class="material-symbols-rounded">folder_open</span>
+                    <span>Folder</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Collapsible Presets Drawer -->
+        <div class="drawer hidden" id="presetsDrawer">
+          <div class="preset-list" id="presetRow"></div>
+        </div>
+
+        <!-- Collapsible Options Drawer -->
+        <div class="drawer hidden" id="optionsDrawer">
+          <div class="options-row">
+            <div class="opt-item">
+              <span class="opt-key">Upscayl</span>
+              <div class="seg-group" data-group="upscaleMode">
+                <button type="button" class="seg-btn active" data-val="auto">Auto</button>
+                <button type="button" class="seg-btn" data-val="always">Always</button>
+                <button type="button" class="seg-btn" data-val="off">Fast</button>
+              </div>
+            </div>
+            <div class="opt-item">
+              <span class="opt-key">Crop</span>
+              <div class="seg-group" data-group="fitMode">
+                <button type="button" class="seg-btn active" data-val="cover">Smart</button>
+                <button type="button" class="seg-btn" data-val="contain">Fit</button>
+              </div>
+            </div>
+            <div class="opt-item">
+              <select class="model-select" id="modelSelect" aria-label="Model"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Corner Row -->
+        <div class="bottom-row">
+          <button type="button" class="corner-chip" id="btnPaste" title="Paste image from clipboard">
+            <span class="material-symbols-rounded">content_paste</span>
+            <span>Paste</span>
+          </button>
+
+          <span class="footer-status" id="footerStatus">Local GPU</span>
+
+          <button type="button" class="corner-chip" id="btnPresets">
+            <span class="material-symbols-rounded">apps</span>
+            <span id="presetsToggleText">Presets +</span>
+          </button>
+        </div>
       </div>
-    </header>
-
-    <div class="divider"></div>
-
-    <main class="content">
-      <!-- Drop / Paste / Preview stage -->
-      <section class="drop-zone" id="dropZone" tabindex="0">
-        <div class="drop-empty" id="dropEmpty">
-          <div class="drop-icon">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="4"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <path d="M21 15L16 10L5 21"/>
-            </svg>
-          </div>
-          <p class="drop-title">Drop image or press Ctrl+V</p>
-          <p class="drop-hint">Stays on your computer. Processed via local GPU.</p>
-          <div class="drop-buttons">
-            <button type="button" class="ghost-btn" id="btnPick">Choose file</button>
-            <button type="button" class="ghost-btn" id="btnPaste">Paste clipboard</button>
-          </div>
-        </div>
-
-        <!-- Source / Split Compare Preview -->
-        <div class="preview-stage hidden" id="previewStage">
-          <div class="compare-wrap" id="compareWrap">
-            <img id="imgBefore" alt="Source image" draggable="false" />
-            <div class="compare-after" id="compareAfter">
-              <img id="imgAfter" alt="Processed image" draggable="false" />
-            </div>
-            <div class="compare-line hidden" id="compareLine">
-              <div class="compare-knob"></div>
-            </div>
-            <span class="preview-badge before-badge hidden" id="badgeBefore">Original</span>
-            <span class="preview-badge after-badge hidden" id="badgeAfter">Fixed</span>
-          </div>
-
-          <div class="source-bar">
-            <span class="source-meta" id="sourceMeta">No image</span>
-            <div class="source-bar-actions">
-              <button type="button" class="link-btn" id="btnReplace">Replace</button>
-              <button type="button" class="link-btn" id="btnPasteSwap">Paste new</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- One-line Rule Input -->
-      <section class="rule-section">
-        <div class="rule-input-wrap" id="ruleInputWrap">
-          <input
-            type="text"
-            id="ruleInput"
-            class="rule-input"
-            placeholder="200x230 20-50kb jpg (or passport)"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="button" class="run-btn" id="btnRun">Run</button>
-        </div>
-
-        <div class="rule-feedback" id="ruleFeedback">
-          <span class="rule-summary" id="ruleSummary">200x230 px | 20-50 KB | JPG</span>
-          <button type="button" class="link-btn" id="btnToggleOptions">Options</button>
-        </div>
-
-        <!-- Presets Strip -->
-        <div class="preset-row" id="presetRow"></div>
-      </section>
-
-      <!-- Collapsible Upscayl & Crop Options -->
-      <section class="options-panel hidden" id="optionsPanel">
-        <div class="opt-row">
-          <span class="opt-label">Upscayl</span>
-          <div class="seg-group" data-group="upscaleMode">
-            <button type="button" class="seg-btn active" data-val="auto">Auto</button>
-            <button type="button" class="seg-btn" data-val="always">Always</button>
-            <button type="button" class="seg-btn" data-val="off">Fast</button>
-          </div>
-        </div>
-        <div class="opt-row">
-          <span class="opt-label">Framing</span>
-          <div class="seg-group" data-group="fitMode">
-            <button type="button" class="seg-btn active" data-val="cover">Smart crop</button>
-            <button type="button" class="seg-btn" data-val="contain">Fit all</button>
-          </div>
-        </div>
-        <div class="opt-row">
-          <span class="opt-label">Model</span>
-          <select class="opt-select" id="modelSelect"></select>
-        </div>
-      </section>
-
-      <!-- Verification Badges & Result Actions -->
-      <section class="result-panel hidden" id="resultPanel">
-        <div class="checks-row" id="checksRow"></div>
-        <div class="result-sub" id="resultSub"></div>
-        <div class="result-actions">
-          <button type="button" class="primary-btn" id="btnCopy">Copy to clipboard</button>
-          <button type="button" class="secondary-btn" id="btnSave">Save</button>
-          <button type="button" class="secondary-btn" id="btnReveal">Folder</button>
-        </div>
-      </section>
-    </main>
-
-    <div class="divider"></div>
-
-    <footer class="footer">
-      <span class="footer-note" id="footerNote">100% offline. Nothing leaves this PC.</span>
-      <span class="footer-kbd">Enter to run</span>
-    </footer>
+    </div>
   </div>
 
   <script src="app.js"></script>

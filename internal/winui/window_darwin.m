@@ -1,0 +1,581 @@
+//go:build darwin
+
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import <Carbon/Carbon.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include "window_darwin.h"
+
+static void bbpRunOnMainSync(void (^block)(void)) {
+	if ([NSThread isMainThread]) {
+		block();
+	} else {
+		dispatch_sync(dispatch_get_main_queue(), block);
+	}
+}
+
+@interface BBPNotchPanel : NSPanel
+@property (nonatomic, weak) WKWebView *webView;
+@end
+
+@implementation BBPNotchPanel
+- (BOOL)canBecomeKeyWindow {
+	return YES;
+}
+- (BOOL)canBecomeMainWindow {
+	return YES;
+}
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen {
+	(void)screen;
+	// Allow the notch panel to sit flush at the very top edge over the macOS menu bar.
+	return frameRect;
+}
+- (void)sendEvent:(NSEvent *)event {
+	if (event.type == NSEventTypeLeftMouseDown) {
+		[NSApp activateIgnoringOtherApps:YES];
+		[self makeKeyAndOrderFront:nil];
+	}
+	[super sendEvent:event];
+}
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+	if ([super performKeyEquivalent:event]) {
+		return YES;
+	}
+	NSEventModifierFlags flags = [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
+	if (flags == NSEventModifierFlagCommand && [[[event charactersIgnoringModifiers] lowercaseString] isEqualToString:@"v"]) {
+		if (self.webView) {
+			[self.webView evaluateJavaScript:@"window.__bbpHotkeyPaste && window.__bbpHotkeyPaste()" completionHandler:nil];
+			return YES;
+		}
+	}
+	return NO;
+}
+@end
+
+@interface BBPNotchDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
+@property (nonatomic, assign) BBPNotchPanel *panel;
+@property (nonatomic, assign) WKWebView *webView;
+@property (nonatomic, assign) bbpInvokeHandler invokeHandler;
+@property (nonatomic, assign) void *invokeCtx;
+@property (nonatomic, assign) bbpStateHandler stateHandler;
+@property (nonatomic, assign) bbpHotkeyHandler hotkeyHandler;
+
+@property (nonatomic, assign) int canvasW;
+@property (nonatomic, assign) int canvasH;
+@property (nonatomic, assign) int notchW;
+@property (nonatomic, assign) int notchH;
+@property (nonatomic, assign) int cardW;
+@property (nonatomic, assign) int cardH;
+@property (nonatomic, assign) int topOffset;
+@property (nonatomic, assign) BOOL expanded;
+@property (nonatomic, assign) BOOL pinned;
+@property (nonatomic, assign) BOOL locked;
+@property (nonatomic, assign) BOOL clickThrough;
+@property (nonatomic, assign) BOOL hotkeyRegistered;
+@property (nonatomic, assign) EventHotKeyRef pasteHotKeyRef;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, strong) NSDate *leaveSince;
+@property (nonatomic, strong) NSDate *startupUntil;
+@end
+
+static BBPNotchDelegate *gDelegate = nil;
+static bbpDispatchHandler gDispatchFn = NULL;
+
+static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRef theEvent, void *userData) {
+	(void)nextHandler;
+	(void)theEvent;
+	(void)userData;
+	if (gDelegate && gDelegate.hotkeyHandler) {
+		gDelegate.hotkeyHandler();
+	}
+	return noErr;
+}
+
+@implementation BBPNotchDelegate
+
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
+	(void)sender;
+	return YES;
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+	(void)webView;
+	(void)navigation;
+	if (self.stateHandler) {
+		self.stateHandler(self.expanded ? 1 : 0);
+	}
+}
+
+- (void)userContentController:(WKUserContentController *)userContentController
+      didReceiveScriptMessage:(WKScriptMessage *)message {
+	(void)userContentController;
+	if (![message.body isKindOfClass:[NSDictionary class]]) {
+		return;
+	}
+	NSDictionary *dict = (NSDictionary *)message.body;
+	NSNumber *idNum = dict[@"id"];
+	NSString *name = dict[@"name"];
+	NSString *args = dict[@"args"];
+	if (!idNum || !name) {
+		return;
+	}
+	if ([name isEqualToString:@"bbpWindowDrag"] && self.panel) {
+		NSEvent *ev = [NSApp currentEvent];
+		if (ev && ev.type == NSEventTypeLeftMouseDown) {
+			[self.panel performWindowDragWithEvent:ev];
+		}
+	}
+	if (self.invokeHandler) {
+		const char *cName = [name UTF8String];
+		const char *cArgs = args ? [args UTF8String] : "[]";
+		self.invokeHandler([idNum unsignedLongLongValue], cName, cArgs, self.invokeCtx);
+	}
+}
+
+- (void)setPasteHotKeyActive:(BOOL)active {
+	if (active == self.hotkeyRegistered) {
+		return;
+	}
+	if (active) {
+		EventHotKeyID hotKeyID;
+		hotKeyID.signature = 'BBPV';
+		hotKeyID.id = 1;
+		OSStatus st = RegisterEventHotKey(kVK_ANSI_V, cmdKey, hotKeyID, GetApplicationEventTarget(), 0, &_pasteHotKeyRef);
+		if (st == noErr) {
+			self.hotkeyRegistered = YES;
+		}
+	} else {
+		if (_pasteHotKeyRef) {
+			UnregisterEventHotKey(_pasteHotKeyRef);
+			_pasteHotKeyRef = NULL;
+		}
+		self.hotkeyRegistered = NO;
+	}
+}
+
+- (void)applyClickThrough:(BOOL)passThrough {
+	if (self.clickThrough == passThrough) {
+		return;
+	}
+	self.clickThrough = passThrough;
+	[self.panel setIgnoresMouseEvents:passThrough];
+}
+
+- (void)setExpandedState:(BOOL)open {
+	if (self.expanded == open) {
+		return;
+	}
+	self.expanded = open;
+	if (open) {
+		[self.panel orderFrontRegardless];
+		[self applyClickThrough:NO];
+	} else {
+		[self applyClickThrough:YES];
+		[self setPasteHotKeyActive:NO];
+	}
+	if (self.stateHandler) {
+		self.stateHandler(open ? 1 : 0);
+	}
+}
+
+- (void)pollCursor:(NSTimer *)timer {
+	(void)timer;
+	if (!self.panel) {
+		return;
+	}
+	NSPoint pt = [NSEvent mouseLocation];
+	NSRect pf = [self.panel frame];
+	CGFloat centerX = NSMidX(pf);
+	CGFloat topY = NSMaxY(pf);
+
+	BOOL inNotch = fabs(pt.x - centerX) <= ((CGFloat)self.notchW * 0.5 + 16.0) &&
+	               pt.y <= topY + 2.0 &&
+	               pt.y >= topY - ((CGFloat)self.notchH + 8.0);
+
+	BOOL inCard = fabs(pt.x - centerX) <= ((CGFloat)self.cardW * 0.5 + 6.0) &&
+	              pt.y <= topY + 2.0 &&
+	              pt.y >= topY - ((CGFloat)self.topOffset + (CGFloat)self.cardH + 8.0);
+
+	BOOL inStartupPeek = (self.startupUntil && [[NSDate date] compare:self.startupUntil] == NSOrderedAscending);
+	if (inStartupPeek && inCard) {
+		self.startupUntil = nil;
+	}
+
+	if (!self.expanded) {
+		[self setPasteHotKeyActive:NO];
+		self.leaveSince = nil;
+		if (inNotch) {
+			[self setExpandedState:YES];
+		}
+	} else {
+		[self applyClickThrough:!inCard];
+		[self setPasteHotKeyActive:(inCard && ![NSApp isActive])];
+		if (inCard || self.pinned || self.locked || inStartupPeek) {
+			self.leaveSince = nil;
+		} else {
+			if (!self.leaveSince) {
+				self.leaveSince = [NSDate date];
+			} else if ([[NSDate date] timeIntervalSinceDate:self.leaveSince] >= 0.12) {
+				self.leaveSince = nil;
+				if (self.webView) {
+					[self.webView evaluateJavaScript:@"window.__bbpHoverOut && window.__bbpHoverOut()" completionHandler:nil];
+				}
+				[self setExpandedState:NO];
+			}
+		}
+	}
+}
+
+@end
+
+static void bbpSetupMainMenu(void) {
+	NSMenu *mainMenu = [[NSMenu alloc] init];
+
+	NSMenuItem *appItem = [[NSMenuItem alloc] init];
+	[mainMenu addItem:appItem];
+	NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"BoomBoomPaste"];
+	[appMenu addItemWithTitle:@"Quit BoomBoomPaste" action:@selector(terminate:) keyEquivalent:@"q"];
+	[appItem setSubmenu:appMenu];
+
+	NSMenuItem *editItem = [[NSMenuItem alloc] init];
+	[mainMenu addItem:editItem];
+	NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+	[editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+	[editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+	[editMenu addItem:[NSMenuItem separatorItem]];
+	[editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+	[editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+	[editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+	[editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+	[editItem setSubmenu:editMenu];
+
+	[NSApp setMainMenu:mainMenu];
+}
+
+static NSString *bbpBridgeScript(void) {
+	return @"(function() {"
+		"if (window.__bbpBridgeInstalled) return;"
+		"window.__bbpBridgeInstalled = true;"
+		"let nextId = 1;"
+		"const pending = new Map();"
+		"window.__bbpResolve = function(id, payload) {"
+		"  const entry = pending.get(id);"
+		"  if (!entry) return;"
+		"  pending.delete(id);"
+		"  entry.resolve(payload);"
+		"};"
+		"window.__bbpReject = function(id, message) {"
+		"  const entry = pending.get(id);"
+		"  if (!entry) return;"
+		"  pending.delete(id);"
+		"  entry.reject(new Error(message || 'error'));"
+		"};"
+		"const names = ["
+		"  'bbpBootstrap','bbpParseRule','bbpSetSourceDataURL',"
+		"  'bbpPickFile','bbpPasteClipboard','bbpProcess','bbpStartProcess',"
+		"  'bbpCopyAgain','bbpSaveAs','bbpRevealOutput',"
+		"  'bbpWindowDrag','bbpWindowMinimize','bbpWindowClose',"
+		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetInteractionLock','bbpSetExpanded'"
+		"];"
+		"for (const name of names) {"
+		"  window[name] = function(...args) {"
+		"    return new Promise((resolve, reject) => {"
+		"      const id = nextId++;"
+		"      pending.set(id, { resolve, reject });"
+		"      window.webkit.messageHandlers.bbp.postMessage({"
+		"        id: id,"
+		"        name: name,"
+		"        args: JSON.stringify(args)"
+		"      });"
+		"    });"
+		"  };"
+		"}"
+		"})();";
+}
+
+void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
+                           bbpInvokeHandler handler, void *ctx,
+                           bbpDispatchHandler dispatchFn,
+                           bbpStateHandler stateFn,
+                           bbpHotkeyHandler hotkeyFn) {
+	__block void *result = NULL;
+	gDispatchFn = dispatchFn;
+
+	bbpRunOnMainSync(^{
+		[NSApplication sharedApplication];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+		bbpSetupMainMenu();
+
+		EventTypeSpec spec;
+		spec.eventClass = kEventClassKeyboard;
+		spec.eventKind = kEventHotKeyPressed;
+		InstallApplicationEventHandler(NewEventHandlerUPP(bbpHotKeyCarbonCallback), 1, &spec, NULL, NULL);
+
+		gDelegate = [[BBPNotchDelegate alloc] init];
+		gDelegate.invokeHandler = handler;
+		gDelegate.invokeCtx = ctx;
+		gDelegate.stateHandler = stateFn;
+		gDelegate.hotkeyHandler = hotkeyFn;
+		gDelegate.notchW = 92;
+		gDelegate.notchH = 22;
+		gDelegate.cardW = 492;
+		gDelegate.cardH = 172;
+		gDelegate.topOffset = 0;
+		gDelegate.clickThrough = YES;
+		[NSApp setDelegate:gDelegate];
+
+		NSScreen *scr = [NSScreen mainScreen] ?: [[NSScreen screens] firstObject];
+		NSRect sf = scr ? [scr frame] : NSMakeRect(0, 0, 1440, 900);
+		CGFloat fullW = sf.size.width;
+		CGFloat fullH = sf.size.height < 640 ? sf.size.height : 640;
+		(void)canvasW;
+		(void)canvasH;
+		gDelegate.canvasW = (int)fullW;
+		gDelegate.canvasH = (int)fullH;
+
+		CGFloat x = sf.origin.x;
+		CGFloat windowTop = NSMaxY(sf);
+		CGFloat y = windowTop - fullH;
+
+		NSRect frame = NSMakeRect(x, y, fullW, fullH);
+		NSUInteger mask = NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel;
+		BBPNotchPanel *panel = [[BBPNotchPanel alloc] initWithContentRect:frame
+		                                                         styleMask:mask
+		                                                           backing:NSBackingStoreBuffered
+		                                                             defer:NO];
+		[panel setTitle:(title ? [NSString stringWithUTF8String:title] : @"BoomBoomPaste")];
+		[panel setOpaque:NO];
+		[panel setBackgroundColor:[NSColor clearColor]];
+		[panel setHasShadow:NO];
+		[panel setLevel:(NSMainMenuWindowLevel + 2)];
+		[panel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
+		                             NSWindowCollectionBehaviorFullScreenAuxiliary |
+		                             NSWindowCollectionBehaviorStationary |
+		                             NSWindowCollectionBehaviorIgnoresCycle];
+		[panel setHidesOnDeactivate:NO];
+		[panel setFloatingPanel:YES];
+		[panel setBecomesKeyOnlyIfNeeded:NO];
+		[panel setMovableByWindowBackground:NO];
+		[panel setReleasedWhenClosed:NO];
+		[panel setIgnoresMouseEvents:YES];
+		[panel setDelegate:gDelegate];
+
+		WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+		WKUserContentController *ucc = [[WKUserContentController alloc] init];
+		WKUserScript *script = [[WKUserScript alloc] initWithSource:bbpBridgeScript()
+		                                              injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+		                                           forMainFrameOnly:YES];
+		[ucc addUserScript:script];
+		[ucc addScriptMessageHandler:gDelegate name:@"bbp"];
+		cfg.userContentController = ucc;
+
+		WKWebView *webView = [[WKWebView alloc] initWithFrame:[[panel contentView] bounds] configuration:cfg];
+		[webView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+		[webView setValue:@NO forKey:@"drawsBackground"];
+		[webView setAllowsMagnification:NO];
+
+		[[panel contentView] addSubview:webView];
+		[webView setNavigationDelegate:gDelegate];
+		panel.webView = webView;
+
+		gDelegate.panel = panel;
+		gDelegate.webView = webView;
+		result = (__bridge_retained void *)panel;
+	});
+	return result;
+}
+
+void bbpNavigate(void *winPtr, const char *url) {
+	(void)winPtr;
+	if (!url) return;
+	NSString *urlStr = [NSString stringWithUTF8String:url];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (gDelegate && gDelegate.webView && urlStr) {
+			NSURL *u = [NSURL URLWithString:urlStr];
+			if (u) {
+				[gDelegate.webView loadRequest:[NSURLRequest requestWithURL:u]];
+			}
+		}
+	});
+}
+
+void bbpEval(void *winPtr, const char *js) {
+	(void)winPtr;
+	if (!js) return;
+	NSString *jsStr = [NSString stringWithUTF8String:js];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (gDelegate && gDelegate.webView && jsStr) {
+			[gDelegate.webView evaluateJavaScript:jsStr completionHandler:nil];
+		}
+	});
+}
+
+void bbpRunApp(void *winPtr) {
+	NSWindow *win = (__bridge NSWindow *)winPtr;
+	[win orderFrontRegardless];
+	[NSApp run];
+}
+
+void bbpTerminateApp(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (gDelegate) {
+			[gDelegate setPasteHotKeyActive:NO];
+		}
+		[NSApp terminate:nil];
+	});
+}
+
+void bbpDispatchMain(uint64_t fnID) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (gDispatchFn) {
+			gDispatchFn(fnID);
+		}
+	});
+}
+
+void bbpNotchStart(void *winPtr) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		if (gDelegate.pollTimer) {
+			[gDelegate.pollTimer invalidate];
+		}
+		// Briefly spring open on launch so the user sees the notch at top center,
+		// then dock cleanly into the top capsule if not hovered/pinned.
+		gDelegate.startupUntil = [NSDate dateWithTimeIntervalSinceNow:1.2];
+		[gDelegate setExpandedState:YES];
+
+		NSTimer *t = [NSTimer timerWithTimeInterval:(1.0 / 60.0)
+		                                     target:gDelegate
+		                                   selector:@selector(pollCursor:)
+		                                   userInfo:nil
+		                                    repeats:YES];
+		[[NSRunLoop mainRunLoop] addTimer:t forMode:NSRunLoopCommonModes];
+		gDelegate.pollTimer = t;
+	});
+}
+
+void bbpNotchStop(void *winPtr) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		if (gDelegate.pollTimer) {
+			[gDelegate.pollTimer invalidate];
+			gDelegate.pollTimer = nil;
+		}
+		[gDelegate setPasteHotKeyActive:NO];
+	});
+}
+
+void bbpNotchSetCardDimensions(void *winPtr, int cardW, int cardH) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.cardW = cardW;
+		gDelegate.cardH = cardH;
+	});
+}
+
+void bbpNotchSetPinned(void *winPtr, int pinned) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.pinned = (pinned != 0);
+		if (gDelegate.pinned) {
+			[gDelegate setExpandedState:YES];
+		}
+	});
+}
+
+void bbpNotchSetLocked(void *winPtr, int locked) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.locked = (locked != 0);
+		if (gDelegate.locked) {
+			[gDelegate setExpandedState:YES];
+		}
+	});
+}
+
+void bbpNotchSetExpanded(void *winPtr, int open) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		[gDelegate setExpandedState:(open != 0)];
+	});
+}
+
+void bbpStartDrag(void *winPtr) {
+	if (!winPtr) return;
+	bbpRunOnMainSync(^{
+		NSWindow *win = (__bridge NSWindow *)winPtr;
+		NSEvent *ev = [NSApp currentEvent];
+		if (ev && ev.type == NSEventTypeLeftMouseDown) {
+			[win performWindowDragWithEvent:ev];
+		}
+	});
+}
+
+void bbpMinimizeWindow(void *winPtr) {
+	(void)winPtr;
+	bbpNotchSetExpanded(winPtr, 0);
+}
+
+char *bbpPickOpenImageFile(void *winPtr) {
+	(void)winPtr;
+	__block char *selected = NULL;
+	bbpRunOnMainSync(^{
+		[NSApp activateIgnoringOtherApps:YES];
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		[panel setTitle:@"Select Image"];
+		[panel setCanChooseFiles:YES];
+		[panel setCanChooseDirectories:NO];
+		[panel setAllowsMultipleSelection:NO];
+		if (@available(macOS 11.0, *)) {
+			NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:
+				UTTypeJPEG, UTTypePNG, UTTypeGIF, UTTypeBMP, UTTypeWebP, nil];
+			[panel setAllowedContentTypes:types];
+		}
+		if ([panel runModal] == NSModalResponseOK) {
+			NSURL *url = [[panel URLs] firstObject];
+			if (url && [url path]) {
+				selected = strdup([[url path] UTF8String]);
+			}
+		}
+	});
+	return selected;
+}
+
+char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *ext) {
+	(void)winPtr;
+	NSString *nameStr = suggestedName ? [NSString stringWithUTF8String:suggestedName] : @"";
+	NSString *extStr = ext ? [[NSString stringWithUTF8String:ext] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] : @"";
+	__block char *selected = NULL;
+	bbpRunOnMainSync(^{
+		[NSApp activateIgnoringOtherApps:YES];
+		NSSavePanel *panel = [NSSavePanel savePanel];
+		[panel setTitle:@"Save Processed Image"];
+		if ([nameStr length] > 0) {
+			[panel setNameFieldStringValue:nameStr];
+		}
+		if ([extStr length] > 0) {
+			if (@available(macOS 11.0, *)) {
+				UTType *ut = [UTType typeWithFilenameExtension:extStr];
+				if (ut) {
+					[panel setAllowedContentTypes:@[ut]];
+				}
+			}
+		}
+		if ([panel runModal] == NSModalResponseOK) {
+			NSURL *url = [panel URL];
+			if (url && [url path]) {
+				selected = strdup([[url path] UTF8String]);
+			}
+		}
+	});
+	return selected;
+}

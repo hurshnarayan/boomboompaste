@@ -16,14 +16,24 @@ import (
 )
 
 type webviewBridge struct {
-	wv webview2.WebView
+	wv    webview2.WebView
+	notch *winui.NotchController
 }
 
-func (b *webviewBridge) HWND() unsafe.Pointer { return b.wv.Window() }
-func (b *webviewBridge) Terminate()          { b.wv.Terminate() }
-func (b *webviewBridge) Dispatch(fn func())  { b.wv.Dispatch(fn) }
+func (b *webviewBridge) HWND() unsafe.Pointer              { return b.wv.Window() }
+func (b *webviewBridge) Terminate()                       { b.wv.Terminate() }
+func (b *webviewBridge) Dispatch(fn func())               { b.wv.Dispatch(fn) }
+func (b *webviewBridge) SetCardDimensions(w int, h int)   { b.notch.SetCardDimensions(w, h) }
+func (b *webviewBridge) SetPinned(pinned bool)            { b.notch.SetPinned(pinned) }
+func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(locked) }
+func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
+func (b *webviewBridge) Eval(js string)                   { b.wv.Dispatch(func() { b.wv.Eval(js) }) }
 
 func main() {
+	// Transparent WebView2 surface; the host window behind it is color-keyed out
+	// (see winui.StyleNotchCanvas) so the notch floats over the desktop.
+	_ = os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "00000000")
+
 	backend, err := app.NewApp(ui.Assets)
 	if err != nil {
 		log.Fatalf("start backend: %v", err)
@@ -33,15 +43,18 @@ func main() {
 	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "BoomBoomPaste", "webview2")
 	_ = os.MkdirAll(dataPath, 0o755)
 
+	const canvasW = 580
+	const canvasH = 380
+
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
-		AutoFocus: true,
+		AutoFocus: false,
 		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
 			Title:  "BoomBoomPaste",
-			Width:  410,
-			Height: 455,
-			Center: true,
+			Width:  canvasW,
+			Height: canvasH,
+			Center: false,
 		},
 	})
 	if w == nil {
@@ -49,9 +62,28 @@ func main() {
 	}
 	defer w.Destroy()
 
-	winui.StyleFloatingWindow(w.Window())
-	backend.SetWindow(&webviewBridge{wv: w})
+	winui.StyleNotchCanvas(w.Window(), canvasW, canvasH)
 
+	notch := winui.NewNotchController(
+		w.Window(),
+		canvasW,
+		canvasH,
+		func(fn func()) { w.Dispatch(fn) },
+		func(open bool) {
+			if open {
+				w.Eval("window.__setNotchExpanded && window.__setNotchExpanded(true)")
+			} else {
+				w.Eval("window.__setNotchExpanded && window.__setNotchExpanded(false)")
+			}
+		},
+	)
+	notch.OnPasteHotkey = func() {
+		w.Eval("window.__bbpHotkeyPaste && window.__bbpHotkeyPaste()")
+	}
+	notch.Start()
+	defer notch.Stop()
+
+	backend.SetWindow(&webviewBridge{wv: w, notch: notch})
 	bindAll(w, backend)
 	w.Navigate(backend.BaseURL())
 	w.Run()
@@ -64,6 +96,7 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpPickFile", a.PickFile)
 	_ = w.Bind("bbpPasteClipboard", a.PasteFromClipboard)
 	_ = w.Bind("bbpProcess", a.Process)
+	_ = w.Bind("bbpStartProcess", a.StartProcess)
 	_ = w.Bind("bbpCopyAgain", a.CopyAgain)
 	_ = w.Bind("bbpSaveAs", a.SaveAs)
 	_ = w.Bind("bbpRevealOutput", a.RevealOutput)
@@ -72,4 +105,6 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpWindowClose", a.WindowClose)
 	_ = w.Bind("bbpSetAlwaysOnTop", a.SetAlwaysOnTop)
 	_ = w.Bind("bbpResize", a.ResizeWindow)
+	_ = w.Bind("bbpSetInteractionLock", a.SetInteractionLock)
+	_ = w.Bind("bbpSetExpanded", a.SetExpanded)
 }

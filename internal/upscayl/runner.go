@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,9 @@ type Runner struct {
 	initErr    error
 }
 
+// DefaultModelID is the bundled model used unless another is chosen.
+const DefaultModelID = "upscayl-lite-4x"
+
 // NewRunner creates an Upscayl GPU runner.
 func NewRunner() *Runner {
 	return &Runner{}
@@ -47,7 +51,7 @@ func (r *Runner) EnsureReady() error {
 	}
 	r.ready = true
 
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		if path, err := exec.LookPath("upscayl-bin"); err == nil {
 			r.binPath = path
 			return nil
@@ -68,10 +72,18 @@ func (r *Runner) EnsureReady() error {
 		return err
 	}
 
-	r.binPath = filepath.Join(binDir, "upscayl-bin.exe")
-	if err := extractIfChanged(assets.EmbeddedRuntime, "upscayl/upscayl-bin.exe", r.binPath); err != nil {
-		r.initErr = err
-		return err
+	binName := "upscayl-bin"
+	if runtime.GOOS == "windows" {
+		binName = "upscayl-bin.exe"
+	}
+	r.binPath = filepath.Join(binDir, binName)
+	if err := extractIfChanged(assets.EmbeddedRuntime, "upscayl/"+binName, r.binPath); err != nil {
+		if path, lookErr := exec.LookPath("upscayl-bin"); lookErr == nil {
+			r.binPath = path
+		} else {
+			r.initErr = err
+			return err
+		}
 	}
 
 	for _, name := range []string{"upscayl-lite-4x.bin", "upscayl-lite-4x.param"} {
@@ -124,20 +136,36 @@ func (r *Runner) AvailableModels() []ModelInfo {
 		}
 	}
 
+	// Default model first: the UI preselects the first entry.
 	sort.Slice(models, func(i, j int) bool {
+		if (models[i].ID == DefaultModelID) != (models[j].ID == DefaultModelID) {
+			return models[i].ID == DefaultModelID
+		}
 		return models[i].ID < models[j].ID
 	})
 	return models
 }
 
-// Upscale runs upscayl-bin.exe on inputPath and writes the upscaled PNG to outputPath.
+// Upscale runs upscayl-bin on inputPath and writes the upscaled PNG to outputPath.
 func (r *Runner) Upscale(ctx context.Context, inputPath string, outputPath string, modelID string) (string, error) {
+	return r.UpscaleWithProgress(ctx, inputPath, outputPath, modelID, nil)
+}
+
+// UpscaleWithProgress is Upscale, reporting upscayl-bin's per-tile progress
+// (0-100) to onProgress as it runs. onProgress may be nil.
+func (r *Runner) UpscaleWithProgress(ctx context.Context, inputPath string, outputPath string, modelID string, onProgress func(pct float64)) (string, error) {
+	return r.UpscaleTiled(ctx, inputPath, outputPath, modelID, 0, onProgress)
+}
+
+// UpscaleTiled is UpscaleWithProgress with an explicit GPU tile size (-t);
+// 0 lets upscayl-bin choose from available VRAM.
+func (r *Runner) UpscaleTiled(ctx context.Context, inputPath string, outputPath string, modelID string, tileSize int, onProgress func(pct float64)) (string, error) {
 	if err := r.EnsureReady(); err != nil {
 		return "", err
 	}
 
 	models := r.AvailableModels()
-	selected := ModelInfo{ID: "upscayl-lite-4x"}
+	selected := ModelInfo{ID: DefaultModelID}
 	if len(models) > 0 {
 		selected = models[0]
 		for _, m := range models {
@@ -151,7 +179,7 @@ func (r *Runner) Upscale(ctx context.Context, inputPath string, outputPath strin
 		selected.Dir = r.modelsDirs[0]
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 
 	args := []string{
@@ -164,16 +192,28 @@ func (r *Runner) Upscale(ctx context.Context, inputPath string, outputPath strin
 		"-f", "png",
 		"-v",
 	}
+	if tileSize > 0 {
+		args = append(args, "-t", strconv.Itoa(tileSize))
+	}
 
 	cmd := exec.CommandContext(runCtx, r.binPath, args...)
 	hideConsoleWindow(cmd)
 
 	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	pw := &progressWriter{buf: &out, onProgress: onProgress}
+	cmd.Stdout = pw
+	cmd.Stderr = pw
 
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("upscayl failed (%w): %s", err, strings.TrimSpace(out.String()))
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Contains(line, inputPath) {
+			continue
+		}
+		if l := strings.ToLower(line); strings.Contains(l, "error") || strings.Contains(l, "failed") {
+			return "", fmt.Errorf("upscayl reported: %s", strings.TrimSpace(line))
+		}
 	}
 
 	gpuLine := parseGPUInfo(out.String())
@@ -183,9 +223,38 @@ func (r *Runner) Upscale(ctx context.Context, inputPath string, outputPath strin
 	return selected.ID, nil
 }
 
+type progressWriter struct {
+	mu         sync.Mutex
+	buf        *bytes.Buffer
+	line       []byte
+	onProgress func(pct float64)
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(p)
+	for _, c := range p {
+		if c != '\n' && c != '\r' {
+			w.line = append(w.line, c)
+			continue
+		}
+		if s := strings.TrimSpace(string(w.line)); w.onProgress != nil && strings.HasSuffix(s, "%") {
+			if pct, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64); err == nil {
+				w.onProgress(pct)
+			}
+		}
+		w.line = w.line[:0]
+	}
+	return len(p), nil
+}
+
 func appRuntimeDir() string {
 	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
 		return filepath.Join(localAppData, "BoomBoomPaste", "runtime")
+	}
+	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
+		return filepath.Join(cfgDir, "BoomBoomPaste", "runtime")
 	}
 	return filepath.Join(os.TempDir(), "BoomBoomPaste", "runtime")
 }

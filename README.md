@@ -29,6 +29,15 @@ just run
 
 This copies `dist/BoomBoomPaste.exe` into `%LOCALAPPDATA%\BoomBoomPaste\` and launches it on Windows 11. You can also run `just win-test` to verify Windows clipboard and GPU Upscayl execution directly.
 
+## Web UI
+
+```bash
+just web-install
+just web-dev
+```
+
+Uses `pnpm` (managed via `.mise.toml`). Other tasks: `just web-build`, `just web-lint`, `just web-preview`.
+
 ## Extra Upscayl Models
 
 `upscayl-lite-4x` is embedded inside `BoomBoomPaste.exe`. To add extra NCNN models (such as `upscayl-standard-4x` or `ultrasharp-4x`), place `.bin` and `.param` files in a `models` folder next to `BoomBoomPaste.exe` or inside `%LOCALAPPDATA%\BoomBoomPaste\runtime\models\`.

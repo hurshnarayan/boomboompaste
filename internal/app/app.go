@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -63,6 +64,7 @@ type ProcessInput struct {
 type ProcessResponse struct {
 	Result           pipeline.Result `json:"result"`
 	OutputPreviewURL string          `json:"outputPreviewUrl"`
+	BeforePreviewURL string          `json:"beforePreviewUrl"`
 	ClipboardCopied  bool            `json:"clipboardCopied"`
 	ClipboardError   string          `json:"clipboardError,omitempty"`
 }
@@ -72,6 +74,12 @@ type WindowBridge interface {
 	HWND() unsafe.Pointer
 	Terminate()
 	Dispatch(func())
+	SetCardDimensions(w int, h int)
+	SetPinned(pinned bool)
+	SetLocked(locked bool)
+	SetExpanded(open bool)
+	// Eval runs JavaScript in the page; safe to call from any goroutine.
+	Eval(js string)
 }
 
 // App coordinates image state, processing, clipboard, and native window actions.
@@ -87,6 +95,8 @@ type App struct {
 	sourcePrev  []byte
 	lastResult  *pipeline.Result
 	lastPrev    []byte
+	beforePrev  []byte
+	processing  bool
 	prevVersion int64
 }
 
@@ -140,6 +150,7 @@ func (a *App) startLocalServer(uiFS fs.FS) error {
 	mux.Handle("/", http.FileServer(http.FS(uiFS)))
 	mux.HandleFunc("/preview/source", a.handleSourcePreview)
 	mux.HandleFunc("/preview/output", a.handleOutputPreview)
+	mux.HandleFunc("/preview/before", a.handleBeforePreview)
 
 	a.server = &http.Server{Handler: mux}
 	a.baseURL = "http://" + ln.Addr().String() + "/"
@@ -165,6 +176,19 @@ func (a *App) handleSourcePreview(w http.ResponseWriter, _ *http.Request) {
 func (a *App) handleOutputPreview(w http.ResponseWriter, _ *http.Request) {
 	a.mu.RLock()
 	data := a.lastPrev
+	a.mu.RUnlock()
+	if len(data) == 0 {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+func (a *App) handleBeforePreview(w http.ResponseWriter, _ *http.Request) {
+	a.mu.RLock()
+	data := a.beforePrev
 	a.mu.RUnlock()
 	if len(data) == 0 {
 		http.NotFound(w, nil)
@@ -217,6 +241,8 @@ func (a *App) PickFile() (SourceInfo, error) {
 	var hwnd unsafe.Pointer
 	if w != nil {
 		hwnd = w.HWND()
+		w.SetLocked(true)
+		defer w.SetLocked(false)
 	}
 
 	path, ok := winui.PickOpenImageFile(hwnd)
@@ -255,6 +281,7 @@ func (a *App) storeSource(fileName string, data []byte) (SourceInfo, error) {
 	a.sourcePrev = previewBuf.Bytes()
 	a.lastResult = nil
 	a.lastPrev = nil
+	a.beforePrev = nil
 	a.prevVersion++
 	ver := a.prevVersion
 	a.mu.Unlock()
@@ -271,6 +298,58 @@ func (a *App) storeSource(fileName string, data []byte) (SourceInfo, error) {
 
 // Process runs Upscayl GPU enhancement, resizing, KB targeting, and copies the output file to clipboard.
 func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
+	return a.process(req, nil)
+}
+
+// StartProcess runs Process in the background and returns immediately, so the
+// window keeps painting (bindings run on the UI thread). The page receives
+// window.__bbpProgress(pct) while Upscayl runs, then exactly one of
+// window.__bbpProcessDone(response) or window.__bbpProcessFailed(message).
+func (a *App) StartProcess(req ProcessInput) error {
+	a.mu.Lock()
+	w := a.window
+	if a.processing {
+		a.mu.Unlock()
+		return fmt.Errorf("already processing")
+	}
+	a.processing = true
+	a.mu.Unlock()
+	if w == nil {
+		a.mu.Lock()
+		a.processing = false
+		a.mu.Unlock()
+		return fmt.Errorf("window not ready")
+	}
+
+	go func() {
+		lastPct := -1
+		resp, err := a.process(req, func(pct float64) {
+			if p := int(pct); p != lastPct {
+				lastPct = p
+				w.Eval(fmt.Sprintf("window.__bbpProgress && window.__bbpProgress(%d)", p))
+			}
+		})
+		a.mu.Lock()
+		a.processing = false
+		a.mu.Unlock()
+
+		if err != nil {
+			msg, _ := json.Marshal(err.Error())
+			w.Eval("window.__bbpProcessFailed && window.__bbpProcessFailed(" + string(msg) + ")")
+			return
+		}
+		data, mErr := json.Marshal(resp)
+		if mErr != nil {
+			msg, _ := json.Marshal(mErr.Error())
+			w.Eval("window.__bbpProcessFailed && window.__bbpProcessFailed(" + string(msg) + ")")
+			return
+		}
+		w.Eval("window.__bbpProcessDone && window.__bbpProcessDone(" + string(data) + ")")
+	}()
+	return nil
+}
+
+func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessResponse, error) {
 	a.mu.RLock()
 	srcBytes := a.sourceBytes
 	srcName := a.sourceName
@@ -289,6 +368,7 @@ func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
 		FitMode:     req.FitMode,
 		FocusX:      req.FocusX,
 		FocusY:      req.FocusY,
+		Progress:    onProgress,
 	})
 	if err != nil {
 		return ProcessResponse{}, err
@@ -304,6 +384,14 @@ func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
 		}
 	}
 
+	var beforePrevBytes []byte
+	if res.BeforeImage != nil {
+		var buf bytes.Buffer
+		if png.Encode(&buf, res.BeforeImage) == nil {
+			beforePrevBytes = buf.Bytes()
+		}
+	}
+
 	clipErr := clipboard.CopyFile(res.OutputPath)
 	clipErrStr := ""
 	if clipErr != nil {
@@ -313,6 +401,7 @@ func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
 	a.mu.Lock()
 	a.lastResult = &res
 	a.lastPrev = outPrevBytes
+	a.beforePrev = beforePrevBytes
 	a.prevVersion++
 	ver := a.prevVersion
 	a.mu.Unlock()
@@ -320,6 +409,7 @@ func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
 	return ProcessResponse{
 		Result:           res,
 		OutputPreviewURL: fmt.Sprintf("%spreview/output?v=%d", a.baseURL, ver),
+		BeforePreviewURL: fmt.Sprintf("%spreview/before?v=%d", a.baseURL, ver),
 		ClipboardCopied:  clipErr == nil,
 		ClipboardError:   clipErrStr,
 	}, nil
@@ -348,6 +438,8 @@ func (a *App) SaveAs() (string, error) {
 	var hwnd unsafe.Pointer
 	if w != nil {
 		hwnd = w.HWND()
+		w.SetLocked(true)
+		defer w.SetLocked(false)
 	}
 	suggested := filepath.Base(res.OutputPath)
 	dest, ok := winui.PickSaveImageFile(hwnd, suggested, res.OutputFormat)
@@ -404,7 +496,7 @@ func (a *App) SetAlwaysOnTop(onTop bool) {
 	w := a.window
 	a.mu.RUnlock()
 	if w != nil {
-		w.Dispatch(func() { winui.SetAlwaysOnTop(w.HWND(), onTop) })
+		w.SetPinned(onTop)
 	}
 }
 
@@ -413,7 +505,25 @@ func (a *App) ResizeWindow(width int, height int) {
 	w := a.window
 	a.mu.RUnlock()
 	if w != nil {
-		w.Dispatch(func() { winui.ResizeLogical(w.HWND(), width, height) })
+		w.SetCardDimensions(width, height)
+	}
+}
+
+func (a *App) SetInteractionLock(locked bool) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetLocked(locked)
+	}
+}
+
+func (a *App) SetExpanded(open bool) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetExpanded(open)
 	}
 }
 
@@ -424,6 +534,9 @@ func decodeAny(data []byte) (image.Image, string, error) {
 func defaultOutputDir() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		return filepath.Join(local, "BoomBoomPaste", "out")
+	}
+	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
+		return filepath.Join(cfgDir, "BoomBoomPaste", "out")
 	}
 	return filepath.Join(os.TempDir(), "BoomBoomPaste", "out")
 }

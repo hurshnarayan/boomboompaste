@@ -35,27 +35,32 @@ type Request struct {
 	FitMode     string  `json:"fitMode"`     // "", "cover", "contain"
 	FocusX      float64 `json:"focusX"`      // 0..1 (default 0.5)
 	FocusY      float64 `json:"focusY"`      // 0..1 (default 0.38 for portrait crop, else 0.5)
+	// Progress, if set, receives Upscayl's progress (0-100) while it runs.
+	Progress func(pct float64) `json:"-"`
 }
 
 // Result contains the processed image metadata, output path, and rule checks.
 type Result struct {
-	Spec          rules.RuleSpec    `json:"spec"`
-	SourceWidth   int               `json:"sourceWidth"`
-	SourceHeight  int               `json:"sourceHeight"`
-	SourceBytes   int               `json:"sourceBytes"`
-	SourceFormat  string            `json:"sourceFormat"`
-	OutputWidth   int               `json:"outputWidth"`
-	OutputHeight  int               `json:"outputHeight"`
-	OutputBytes   int               `json:"outputBytes"`
-	OutputFormat  string            `json:"outputFormat"`
-	OutputPath    string            `json:"outputPath"`
-	Upscaled      bool              `json:"upscaled"`
-	UpscaleNote   string            `json:"upscaleNote"`
-	QualityUsed   int               `json:"qualityUsed"`
-	ElapsedMs     int64             `json:"elapsedMs"`
-	AllPassed     bool              `json:"allPassed"`
-	Checks        []rules.CheckItem `json:"checks"`
-	EncodedBytes  []byte            `json:"-"`
+	Spec         rules.RuleSpec    `json:"spec"`
+	SourceWidth  int               `json:"sourceWidth"`
+	SourceHeight int               `json:"sourceHeight"`
+	SourceBytes  int               `json:"sourceBytes"`
+	SourceFormat string            `json:"sourceFormat"`
+	OutputWidth  int               `json:"outputWidth"`
+	OutputHeight int               `json:"outputHeight"`
+	OutputBytes  int               `json:"outputBytes"`
+	OutputFormat string            `json:"outputFormat"`
+	OutputPath   string            `json:"outputPath"`
+	Upscaled     bool              `json:"upscaled"`
+	UpscaleNote  string            `json:"upscaleNote"`
+	QualityUsed  int               `json:"qualityUsed"`
+	ElapsedMs    int64             `json:"elapsedMs"`
+	AllPassed    bool              `json:"allPassed"`
+	Checks       []rules.CheckItem `json:"checks"`
+	EncodedBytes []byte            `json:"-"`
+	// BeforeImage is the same crop at the same size, resized without Upscayl,
+	// for an apples-to-apples before/after comparison.
+	BeforeImage image.Image `json:"-"`
 }
 
 // Processor runs decode -> Upscayl GPU -> resize/crop -> KB-target compression.
@@ -94,25 +99,29 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	srcW := srcImg.Bounds().Dx()
 	srcH := srcImg.Bounds().Dy()
 
-	workImg := srcImg
-	upscaled := false
-	upscaleNote := "Skipped (already high resolution)"
+	targetW, targetH := resolveTargetDimensions(spec, srcW, srcH)
 
+	// Crop to the target's aspect first (cover mode), so Upscayl only works on
+	// the pixels that end up in the output.
+	prepared := srcImg
+	if spec.FitMode != "contain" {
+		prepared = cropImage(srcImg, coverCropRect(srcImg.Bounds(), targetW, targetH, req.FocusX, req.FocusY))
+	}
+	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY)
+
+	resized := baseline
+	upscaled := false
+	upscaleNote := "Bypassed (Fast mode)"
 	if shouldUpscale(spec, srcW, srcH) && p.upscaler != nil {
-		upImg, note, upErr := p.runUpscayl(ctx, srcImg, req.ModelID)
+		upImg, note, upErr := p.enhance(ctx, prepared, targetW, targetH, req.ModelID, req.Progress)
 		if upErr == nil {
-			workImg = upImg
+			resized = resizeImage(upImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY)
 			upscaled = true
 			upscaleNote = note
 		} else {
 			upscaleNote = "Fallback resize (" + upErr.Error() + ")"
 		}
-	} else if spec.UpscaleMode == "off" {
-		upscaleNote = "Bypassed (Fast mode)"
 	}
-
-	targetW, targetH := resolveTargetDimensions(spec, workImg.Bounds().Dx(), workImg.Bounds().Dy())
-	resized := resizeImage(workImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY)
 
 	encoded, qualityUsed, encErr := encodeToTarget(resized, spec.Format, spec.MinKB, spec.MaxKB)
 	if encErr != nil {
@@ -153,6 +162,7 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 		AllPassed:    allPassed,
 		Checks:       checks,
 		EncodedBytes: encoded,
+		BeforeImage:  baseline,
 	}, nil
 }
 
@@ -179,20 +189,60 @@ func shouldUpscale(spec rules.RuleSpec, srcW int, srcH int) bool {
 	switch spec.UpscaleMode {
 	case "off":
 		return false
-	case "always":
-		return srcW <= 2000 && srcH <= 2000
 	default:
-		if spec.Width > 0 && srcW < spec.Width*2 {
-			return true
-		}
-		if spec.Height > 0 && srcH < spec.Height*2 {
-			return true
-		}
-		return srcW < 700 && srcH < 700
+		// "auto" and "always": enhance sizes Upscayl's input to the photo's real
+		// detail, so it is cheap for any source size and runs unless switched off.
+		return srcW > 0 && srcH > 0
 	}
 }
 
-func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID string) (image.Image, string, error) {
+// cropImage copies r out of img into a new zero-origin image.
+func cropImage(img image.Image, r image.Rectangle) image.Image {
+	if r == img.Bounds() {
+		return img
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+	return dst
+}
+
+// runUpscayl upscales img and verifies the result still looks like img: on
+// Intel iGPUs upscayl-bin can silently write an all-black image. A bad result
+// is retried once with small tiles, then reported as an error so the caller
+// falls back to a plain resize instead of shipping a blank picture.
+func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID string, onProgress func(float64)) (image.Image, string, error) {
+	var lastErr error
+	for _, tile := range []int{0, 64} {
+		up, note, err := p.runUpscaylOnce(ctx, img, modelID, tile, onProgress)
+		if err == nil {
+			if err = checkUpscaleMatches(img, up); err == nil {
+				if tile > 0 {
+					note += fmt.Sprintf(" (retried with %dpx tiles)", tile)
+				}
+				return up, note, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		lastErr = err
+	}
+	return nil, "", lastErr
+}
+
+// checkUpscaleMatches rejects an upscaled image that does not resemble its
+// input (blank, black or garbage GPU output).
+func checkUpscaleMatches(in, up image.Image) error {
+	ib := in.Bounds()
+	down := image.NewRGBA(image.Rect(0, 0, ib.Dx(), ib.Dy()))
+	xdraw.ApproxBiLinear.Scale(down, down.Bounds(), up, up.Bounds(), xdraw.Src, nil)
+	if v := psnr(luma(in), luma(down)); v < 18 {
+		return fmt.Errorf("upscayl returned a corrupted image (%.1f dB vs input)", v)
+	}
+	return nil
+}
+
+func (p *Processor) runUpscaylOnce(ctx context.Context, img image.Image, modelID string, tileSize int, onProgress func(float64)) (image.Image, string, error) {
 	tmpDir, err := os.MkdirTemp("", "bbp-up-*")
 	if err != nil {
 		return nil, "", err
@@ -215,7 +265,7 @@ func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID str
 		return nil, "", closeErr
 	}
 
-	note, err := p.upscaler.Upscale(ctx, inPath, outPath, modelID)
+	note, err := p.upscaler.UpscaleTiled(ctx, inPath, outPath, modelID, tileSize, onProgress)
 	if err != nil {
 		return nil, "", err
 	}
@@ -274,6 +324,16 @@ func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focu
 	}
 
 	// "cover": crop source cleanly to target aspect ratio, then downsample with CatmullRom.
+	cropRect := coverCropRect(sb, targetW, targetH, focusX, focusY)
+	dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, xdraw.Src, nil)
+	return dst
+}
+
+// coverCropRect returns the region of sb with the target's aspect ratio,
+// positioned by the focus point (faces biased upward on portrait crops).
+func coverCropRect(sb image.Rectangle, targetW, targetH int, focusX, focusY float64) image.Rectangle {
+	srcW, srcH := sb.Dx(), sb.Dy()
 	srcAspect := float64(srcW) / float64(srcH)
 	dstAspect := float64(targetW) / float64(targetH)
 
@@ -300,9 +360,7 @@ func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focu
 		}
 	}
 
-	dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, xdraw.Src, nil)
-	return dst
+	return cropRect
 }
 
 func clamp01(v float64, fallback float64) float64 {
