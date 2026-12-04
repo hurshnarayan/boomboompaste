@@ -29,7 +29,8 @@ func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(lo
 func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
 
 func main() {
-	// Transparent WebView2 surface so the floating notch expands over desktop cleanly.
+	// Transparent WebView2 surface; the host window behind it is color-keyed out
+	// (see winui.StyleNotchCanvas) so the notch floats over the desktop.
 	_ = os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "00000000")
 
 	backend, err := app.NewApp(ui.Assets)
