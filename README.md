@@ -14,21 +14,20 @@ Local desktop image utility for Windows 11 built with Go, WebView2, and Upscayl 
 ## Build from WSL Ubuntu
 
 ```bash
-make vet
-make test
-make build
+just doctor
+just test
+just build
 ```
 
 Output binary: `dist/BoomBoomPaste.exe`
 
 ## Launch on Windows 11
 
-Copy `dist/BoomBoomPaste.exe` to a Windows folder (for example `%LOCALAPPDATA%\BoomBoomPaste\`) and double-click it, or launch from WSL:
-
 ```bash
-mkdir -p "/mnt/c/Users/$WINUSER/AppData/Local/BoomBoomPaste"
-cp dist/BoomBoomPaste.exe "/mnt/c/Users/$WINUSER/AppData/Local/BoomBoomPaste/BoomBoomPaste.exe"
+just run
 ```
+
+This copies `dist/BoomBoomPaste.exe` into `%LOCALAPPDATA%\BoomBoomPaste\` and launches it on Windows 11. You can also run `just win-test` to verify Windows clipboard and GPU Upscayl execution directly.
 
 ## Extra Upscayl Models
 
