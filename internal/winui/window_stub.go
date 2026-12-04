@@ -12,6 +12,7 @@ func NewNotchController(_ unsafe.Pointer, _ int, _ int, _ func(func()), _ func(b
 func (nc *NotchController) Start()                         {}
 func (nc *NotchController) Stop()                          {}
 func (nc *NotchController) SetCardDimensions(_ int, _ int) {}
+func (nc *NotchController) SetPeekDimensions(_ int, _ int) {}
 func (nc *NotchController) SetPinned(_ bool)               {}
 func (nc *NotchController) SetLocked(_ bool)               {}
 func (nc *NotchController) SetExpanded(_ bool)             {}

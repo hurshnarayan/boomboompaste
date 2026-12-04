@@ -5,9 +5,12 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"image/draw"
+	_ "image/jpeg"
 	"image/png"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"testing"
 
 	xdraw "golang.org/x/image/draw"
@@ -108,5 +111,227 @@ func TestCheckUpscaleMatchesRejectsBlankOutput(t *testing.T) {
 	black := image.NewRGBA(image.Rect(0, 0, 256, 256)) // all zero = black
 	if err := checkUpscaleMatches(in, black); err == nil {
 		t.Fatal("black upscale accepted")
+	}
+}
+
+func TestPreAndPostCropWithRotate(t *testing.T) {
+	proc := NewProcessor(nil, t.TempDir())
+	src := makeNoisyTestPNG(400, 200)
+
+	// Rotate 90deg -> 200x400, crop center half -> 100x200, then resize to 100x200.
+	res, err := proc.Process(context.Background(), Request{
+		InputBytes:  src,
+		FileName:    "card.png",
+		RuleText:    "100x200 <=80kb jpg",
+		UpscaleMode: "off",
+		RotateDeg:   90,
+		PreCrop:     &NormRect{X: 0.25, Y: 0.25, W: 0.5, H: 0.5},
+	})
+	if err != nil {
+		t.Fatalf("PreCrop Process failed: %v", err)
+	}
+	if res.SourceWidth != 100 || res.SourceHeight != 200 {
+		t.Fatalf("rotated+cropped source dims = %dx%d, want 100x200", res.SourceWidth, res.SourceHeight)
+	}
+
+	// Post-crop half of processed output -> 50x100.
+	postRes, err := proc.CropPost(res, NormRect{X: 0, Y: 0, W: 0.5, H: 0.5}, "<=50kb jpg")
+	if err != nil {
+		t.Fatalf("CropPost failed: %v", err)
+	}
+	if postRes.OutputWidth != 50 || postRes.OutputHeight != 100 {
+		t.Fatalf("post-crop dims = %dx%d, want 50x100", postRes.OutputWidth, postRes.OutputHeight)
+	}
+	if postRes.OutputBytes > 50*1024 {
+		t.Fatalf("post-crop bytes = %d > 51200", postRes.OutputBytes)
+	}
+}
+
+func TestStitchA4VerticalWhiteSheet(t *testing.T) {
+	proc := NewProcessor(nil, t.TempDir())
+	front := makeNoisyTestPNG(600, 380)
+	back := makeNoisyTestPNG(600, 380)
+
+	res, err := proc.StitchA4(context.Background(), StitchInput{
+		FrontBytes:  front,
+		BackBytes:   back,
+		FrontName:   "aadhaar_front.png",
+		BackName:    "aadhaar_back.png",
+		FrontCrop:   &NormRect{X: 0.05, Y: 0.05, W: 0.9, H: 0.9},
+		BackCrop:    &NormRect{X: 0.05, Y: 0.05, W: 0.9, H: 0.9},
+		Layout:      "vertical",
+		RuleText:    "a4 <=200kb jpg",
+		UpscaleMode: "off",
+		CardScale:   0.78,
+		Border:      true,
+	})
+	if err != nil {
+		t.Fatalf("StitchA4 failed: %v", err)
+	}
+	if res.OutputWidth != 1240 || res.OutputHeight != 1754 {
+		t.Fatalf("A4 dims = %dx%d, want 1240x1754", res.OutputWidth, res.OutputHeight)
+	}
+	if res.OutputBytes > 200*1024 || !res.AllPassed {
+		t.Fatalf("A4 spec failed: bytes=%d checks=%+v", res.OutputBytes, res.Checks)
+	}
+
+	// Top-left margin pixel of the A4 sheet must be white.
+	decoded, _, err := image.Decode(bytes.NewReader(res.EncodedBytes))
+	if err != nil {
+		t.Fatalf("decode A4 sheet: %v", err)
+	}
+	r, g, b, _ := decoded.At(5, 5).RGBA()
+	if r>>8 < 250 || g>>8 < 250 || b>>8 < 250 {
+		t.Fatalf("expected white A4 background at (5,5), got rgb(%d,%d,%d)", r>>8, g>>8, b>>8)
+	}
+}
+
+func makeSyntheticCardOnTeal(w, h int) image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	bg := color.RGBA{65, 165, 155, 255}
+	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
+
+	// Inner white card with dark header strip + photo + text bars.
+	card := image.Rect(w/6, h/5, w*5/6, h*4/5)
+	draw.Draw(img, card, image.NewUniform(color.RGBA{245, 245, 245, 255}), image.Point{}, draw.Src)
+	header := image.Rect(card.Min.X, card.Min.Y, card.Max.X, card.Min.Y+card.Dy()/5)
+	draw.Draw(img, header, image.NewUniform(color.RGBA{35, 125, 185, 255}), image.Point{}, draw.Src)
+	photo := image.Rect(card.Min.X+24, header.Max.Y+24, card.Min.X+card.Dx()/4, card.Max.Y-24)
+	draw.Draw(img, photo, image.NewUniform(color.RGBA{40, 90, 170, 255}), image.Point{}, draw.Src)
+	for i := 0; i < 4; i++ {
+		y0 := header.Max.Y + 30 + i*28
+		bar := image.Rect(photo.Max.X+24, y0, card.Max.X-24, y0+14)
+		draw.Draw(img, bar, image.NewUniform(color.RGBA{80, 80, 85, 255}), image.Point{}, draw.Src)
+	}
+	return img
+}
+
+func TestRemoveBackgroundCardAndSubject(t *testing.T) {
+	src := makeSyntheticCardOnTeal(800, 600)
+	for _, mode := range []string{"card", "subject"} {
+		out, used, err := RemoveBackground(src, mode)
+		if err != nil {
+			t.Fatalf("RemoveBackground(%s) err = %v", mode, err)
+		}
+		if out == nil || out.Bounds().Dx() < 100 || out.Bounds().Dy() < 100 {
+			t.Fatalf("RemoveBackground(%s) unexpected bounds: %v", mode, out.Bounds())
+		}
+		// Should be significantly smaller than 800x600 after stripping outer teal margin.
+		if out.Bounds().Dx() >= 760 && out.Bounds().Dy() >= 560 {
+			t.Fatalf("RemoveBackground(%s) failed to trim outer teal backdrop (%s): %v", mode, used, out.Bounds())
+		}
+		t.Logf("mode=%s engine=%s out=%dx%d", mode, used, out.Bounds().Dx(), out.Bounds().Dy())
+	}
+
+	if samplePath := os.Getenv("BBP_TEST_SAMPLE"); samplePath != "" {
+		f, err := os.Open(samplePath)
+		if err != nil {
+			t.Fatalf("open BBP_TEST_SAMPLE: %v", err)
+		}
+		defer f.Close()
+		img, _, err := image.Decode(f)
+		if err != nil {
+			t.Fatalf("decode BBP_TEST_SAMPLE: %v", err)
+		}
+		outDir := os.Getenv("BBP_TEST_OUTDIR")
+		if outDir == "" {
+			outDir = t.TempDir()
+		}
+		for _, mode := range []string{"card", "subject"} {
+			out, used, err := RemoveBackground(img, mode)
+			if err != nil {
+				t.Logf("sample mode=%s err=%v", mode, err)
+				continue
+			}
+			b := out.Bounds()
+			chk := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+			for y := 0; y < b.Dy(); y++ {
+				for x := 0; x < b.Dx(); x++ {
+					if ((x/16)+(y/16))%2 == 0 {
+						chk.SetRGBA(x, y, color.RGBA{225, 225, 225, 255})
+					} else {
+						chk.SetRGBA(x, y, color.RGBA{175, 175, 175, 255})
+					}
+				}
+			}
+			draw.Draw(chk, chk.Bounds(), out, b.Min, draw.Over)
+			outPath := filepath.Join(outDir, "check_"+mode+".png")
+			cf, err := os.Create(outPath)
+			if err != nil {
+				t.Fatalf("create %s: %v", outPath, err)
+			}
+			_ = png.Encode(cf, chk)
+			cf.Close()
+			t.Logf("sample mode=%s engine=%s bounds=%dx%d -> %s", mode, used, b.Dx(), b.Dy(), outPath)
+		}
+	}
+}
+
+func encodeTestPNG(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encodeTestPNG: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestProcessRemoveBGTransparentPNG(t *testing.T) {
+	proc := NewProcessor(nil, t.TempDir())
+	card := makeSyntheticCardOnTeal(800, 600)
+	res, err := proc.Process(context.Background(), Request{
+		InputBytes:  encodeTestPNG(t, card),
+		FileName:    "idcard.png",
+		RuleText:    "800x800 png",
+		FitMode:     "contain",
+		UpscaleMode: "off",
+		RemoveBG:    "card",
+	})
+	if err != nil {
+		t.Fatalf("Process RemoveBG=card err = %v", err)
+	}
+	if res.OutputWidth != 800 || res.OutputHeight != 800 {
+		t.Fatalf("unexpected output dims %dx%d", res.OutputWidth, res.OutputHeight)
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(res.EncodedBytes))
+	if err != nil {
+		t.Fatalf("decode output png: %v", err)
+	}
+	// Contain letterbox corner (5,5) must stay transparent for PNG when RemoveBG is enabled.
+	_, _, _, a := decoded.At(5, 5).RGBA()
+	if a>>8 > 5 {
+		t.Fatalf("expected transparent corner in contain PNG output, got alpha=%d", a>>8)
+	}
+}
+
+func TestStitchA4StripBG(t *testing.T) {
+	proc := NewProcessor(nil, t.TempDir())
+	cardBytes := encodeTestPNG(t, makeSyntheticCardOnTeal(800, 600))
+	res, err := proc.StitchA4(context.Background(), StitchInput{
+		FrontBytes:  cardBytes,
+		BackBytes:   cardBytes,
+		FrontName:   "id_front.png",
+		BackName:    "id_back.png",
+		Layout:      "vertical",
+		RuleText:    "1240x1754 <=300kb jpg",
+		UpscaleMode: "off",
+		CardScale:   0.72,
+		Border:      false,
+		RemoveBG:    "card",
+	})
+	if err != nil {
+		t.Fatalf("StitchA4 StripBG err = %v", err)
+	}
+	if res.OutputWidth != 1240 || res.OutputHeight != 1754 {
+		t.Fatalf("A4 dims = %dx%d, want 1240x1754", res.OutputWidth, res.OutputHeight)
+	}
+	// Outer border and margins around extracted card must remain white on A4 sheet.
+	decoded, _, err := image.Decode(bytes.NewReader(res.EncodedBytes))
+	if err != nil {
+		t.Fatalf("decode A4 jpg: %v", err)
+	}
+	r, g, b, _ := decoded.At(100, 100).RGBA()
+	if r>>8 < 245 || g>>8 < 245 || b>>8 < 245 {
+		t.Fatalf("expected clean white sheet near (100,100), got rgb(%d,%d,%d)", r>>8, g>>8, b>>8)
 	}
 }

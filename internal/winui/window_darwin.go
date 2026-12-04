@@ -160,6 +160,7 @@ func NewNotchController(hwnd unsafe.Pointer, _ int, _ int, _ func(func()), onSta
 func (nc *NotchController) Start()                         { C.bbpNotchStart(nc.ptr) }
 func (nc *NotchController) Stop()                          { C.bbpNotchStop(nc.ptr) }
 func (nc *NotchController) SetCardDimensions(w int, h int) { C.bbpNotchSetCardDimensions(nc.ptr, C.int(w), C.int(h)) }
+func (nc *NotchController) SetPeekDimensions(w int, h int) { C.bbpNotchSetPeekDimensions(nc.ptr, C.int(w), C.int(h)) }
 func (nc *NotchController) SetPinned(pinned bool) {
 	v := 0
 	if pinned {

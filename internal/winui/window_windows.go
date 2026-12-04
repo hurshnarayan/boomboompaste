@@ -417,6 +417,14 @@ func (nc *NotchController) SetCardDimensions(cardW int, cardH int) {
 	nc.updateHitPlate()
 }
 
+// SetPeekDimensions updates the collapsed notch pill / notification bubble hover zone.
+func (nc *NotchController) SetPeekDimensions(notchW int, notchH int) {
+	nc.mu.Lock()
+	nc.notchW = notchW
+	nc.notchH = notchH
+	nc.mu.Unlock()
+}
+
 // SetPinned pins or unpins the expanded HUD.
 func (nc *NotchController) SetPinned(pinned bool) {
 	nc.mu.Lock()

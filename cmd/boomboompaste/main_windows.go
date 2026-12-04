@@ -24,6 +24,7 @@ func (b *webviewBridge) HWND() unsafe.Pointer              { return b.wv.Window(
 func (b *webviewBridge) Terminate()                       { b.wv.Terminate() }
 func (b *webviewBridge) Dispatch(fn func())               { b.wv.Dispatch(fn) }
 func (b *webviewBridge) SetCardDimensions(w int, h int)   { b.notch.SetCardDimensions(w, h) }
+func (b *webviewBridge) SetPeekDimensions(w int, h int)   { b.notch.SetPeekDimensions(w, h) }
 func (b *webviewBridge) SetPinned(pinned bool)            { b.notch.SetPinned(pinned) }
 func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(locked) }
 func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
@@ -43,8 +44,8 @@ func main() {
 	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "BoomBoomPaste", "webview2")
 	_ = os.MkdirAll(dataPath, 0o755)
 
-	const canvasW = 580
-	const canvasH = 380
+	const canvasW = 860
+	const canvasH = 580
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
@@ -97,6 +98,12 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpPasteClipboard", a.PasteFromClipboard)
 	_ = w.Bind("bbpProcess", a.Process)
 	_ = w.Bind("bbpStartProcess", a.StartProcess)
+	_ = w.Bind("bbpPostCrop", a.PostCrop)
+	_ = w.Bind("bbpSetSlotDataURL", a.SetSlotDataURL)
+	_ = w.Bind("bbpPickSlotFile", a.PickSlotFile)
+	_ = w.Bind("bbpPasteSlotClipboard", a.PasteSlotClipboard)
+	_ = w.Bind("bbpSwapSlots", a.SwapSlots)
+	_ = w.Bind("bbpStartStitchA4", a.StartStitchA4)
 	_ = w.Bind("bbpCopyAgain", a.CopyAgain)
 	_ = w.Bind("bbpSaveAs", a.SaveAs)
 	_ = w.Bind("bbpRevealOutput", a.RevealOutput)
@@ -105,6 +112,7 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpWindowClose", a.WindowClose)
 	_ = w.Bind("bbpSetAlwaysOnTop", a.SetAlwaysOnTop)
 	_ = w.Bind("bbpResize", a.ResizeWindow)
+	_ = w.Bind("bbpSetPeekSize", a.SetPeekSize)
 	_ = w.Bind("bbpSetInteractionLock", a.SetInteractionLock)
 	_ = w.Bind("bbpSetExpanded", a.SetExpanded)
 }

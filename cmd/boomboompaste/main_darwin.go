@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
+	"syscall"
 	"unsafe"
 
 	"boomboompaste/internal/app"
@@ -18,6 +21,30 @@ func init() {
 	runtime.LockOSThread()
 }
 
+var runtimeLogFile *os.File
+
+func setupLogFile() {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return
+	}
+	logDir := filepath.Join(home, "Library", "Logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return
+	}
+	logPath := filepath.Join(logDir, "BoomBoomPaste.log")
+	if info, err := os.Stat(logPath); err == nil && info.Size() > 1024*1024 {
+		_ = os.Remove(logPath)
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	runtimeLogFile = f
+	_ = syscall.Dup2(int(f.Fd()), int(os.Stderr.Fd()))
+	log.SetOutput(f)
+}
+
 type macWindowBridge struct {
 	wv    *winui.WebViewWindow
 	notch *winui.NotchController
@@ -27,12 +54,22 @@ func (b *macWindowBridge) HWND() unsafe.Pointer            { return b.wv.HWND() 
 func (b *macWindowBridge) Terminate()                     { b.wv.Terminate() }
 func (b *macWindowBridge) Dispatch(fn func())             { b.wv.Dispatch(fn) }
 func (b *macWindowBridge) SetCardDimensions(w int, h int) { b.notch.SetCardDimensions(w, h) }
+func (b *macWindowBridge) SetPeekDimensions(w int, h int) { b.notch.SetPeekDimensions(w, h) }
 func (b *macWindowBridge) SetPinned(pinned bool)          { b.notch.SetPinned(pinned) }
 func (b *macWindowBridge) SetLocked(locked bool)          { b.notch.SetLocked(locked) }
 func (b *macWindowBridge) SetExpanded(open bool)          { b.notch.SetExpanded(open) }
 func (b *macWindowBridge) Eval(js string)                 { b.wv.Eval(js) }
 
 func main() {
+	setupLogFile()
+	log.Printf("BoomBoomPaste starting (pid=%d)", os.Getpid())
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("panic in main: %v", r)
+		}
+		log.Printf("BoomBoomPaste exiting (pid=%d)", os.Getpid())
+	}()
+
 	backend, err := app.NewApp(ui.Assets)
 	if err != nil {
 		log.Fatalf("start backend: %v", err)
@@ -133,6 +170,48 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			}
 		}
 		return nil, a.StartProcess(req)
+	case "bbpPostCrop":
+		var req app.PostCropInput
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw[0], &req); err != nil {
+				return nil, err
+			}
+		}
+		return a.PostCrop(req)
+	case "bbpSetSlotDataURL":
+		var slot, fileName, dataURL string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &slot)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &fileName)
+		}
+		if len(raw) > 2 {
+			_ = json.Unmarshal(raw[2], &dataURL)
+		}
+		return a.SetSlotDataURL(slot, fileName, dataURL)
+	case "bbpPickSlotFile":
+		var slot string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &slot)
+		}
+		return a.PickSlotFile(slot)
+	case "bbpPasteSlotClipboard":
+		var slot string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &slot)
+		}
+		return a.PasteSlotClipboard(slot)
+	case "bbpSwapSlots":
+		return nil, a.SwapSlots()
+	case "bbpStartStitchA4":
+		var req app.StitchA4Input
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw[0], &req); err != nil {
+				return nil, err
+			}
+		}
+		return nil, a.StartStitchA4(req)
 	case "bbpCopyAgain":
 		return nil, a.CopyAgain()
 	case "bbpSaveAs":
@@ -164,6 +243,16 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			_ = json.Unmarshal(raw[1], &h)
 		}
 		a.ResizeWindow(w, h)
+		return nil, nil
+	case "bbpSetPeekSize":
+		var w, h int
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &w)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &h)
+		}
+		a.SetPeekSize(w, h)
 		return nil, nil
 	case "bbpSetInteractionLock":
 		var locked bool

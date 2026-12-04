@@ -33,8 +33,11 @@ type Request struct {
 	ModelID     string  `json:"modelId"`
 	UpscaleMode string  `json:"upscaleMode"` // "", "auto", "always", "off"
 	FitMode     string  `json:"fitMode"`     // "", "cover", "contain"
-	FocusX      float64 `json:"focusX"`      // 0..1 (default 0.5)
-	FocusY      float64 `json:"focusY"`      // 0..1 (default 0.38 for portrait crop, else 0.5)
+	FocusX      float64   `json:"focusX"` // 0..1 (default 0.5)
+	FocusY      float64   `json:"focusY"` // 0..1 (default 0.38 for portrait crop, else 0.5)
+	PreCrop     *NormRect `json:"preCrop,omitempty"`
+	RotateDeg   int       `json:"rotateDeg"`
+	RemoveBG    string    `json:"removeBg"` // "", "off", "card", "subject"
 	// Progress, if set, receives Upscayl's progress (0-100) while it runs.
 	Progress func(pct float64) `json:"-"`
 }
@@ -96,10 +99,20 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("could not read image: %w", err)
 	}
+	srcImg = ApplyRotateAndCrop(srcImg, req.RotateDeg, req.PreCrop)
+	bgMode := normalizeRemoveBGMode(req.RemoveBG)
+	bgNote := ""
+	if bgMode != "" {
+		if extracted, eng, bgErr := RemoveBackground(srcImg, bgMode); bgErr == nil && extracted != nil {
+			srcImg = extracted
+			bgNote = eng
+		}
+	}
 	srcW := srcImg.Bounds().Dx()
 	srcH := srcImg.Bounds().Dy()
 
 	targetW, targetH := resolveTargetDimensions(spec, srcW, srcH)
+	preserveAlpha := bgMode != "" && (strings.EqualFold(spec.Format, "png") || strings.EqualFold(spec.Format, "webp"))
 
 	// Crop to the target's aspect first (cover mode), so Upscayl only works on
 	// the pixels that end up in the output.
@@ -107,7 +120,7 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	if spec.FitMode != "contain" {
 		prepared = cropImage(srcImg, coverCropRect(srcImg.Bounds(), targetW, targetH, req.FocusX, req.FocusY))
 	}
-	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY)
+	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
 
 	resized := baseline
 	upscaled := false
@@ -115,11 +128,18 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	if shouldUpscale(spec, srcW, srcH) && p.upscaler != nil {
 		upImg, note, upErr := p.enhance(ctx, prepared, targetW, targetH, req.ModelID, req.Progress)
 		if upErr == nil {
-			resized = resizeImage(upImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY)
+			resized = resizeImage(upImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
 			upscaled = true
 			upscaleNote = note
 		} else {
 			upscaleNote = "Fallback resize (" + upErr.Error() + ")"
+		}
+	}
+	if bgNote != "" {
+		if !upscaled {
+			upscaleNote = bgNote
+		} else {
+			upscaleNote = upscaleNote + " · " + bgNote
 		}
 	}
 
@@ -211,11 +231,20 @@ func cropImage(img image.Image, r image.Rectangle) image.Image {
 // is retried once with small tiles, then reported as an error so the caller
 // falls back to a plain resize instead of shipping a blank picture.
 func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID string, onProgress func(float64)) (image.Image, string, error) {
+	hasAlpha := hasTransparentPixels(img)
+	workImg := img
+	if hasAlpha {
+		// Upscayl drops or black-fills alpha=0 pixels; upscale over white then restore scaled alpha.
+		workImg = flattenWhite(img)
+	}
 	var lastErr error
 	for _, tile := range []int{0, 64} {
-		up, note, err := p.runUpscaylOnce(ctx, img, modelID, tile, onProgress)
+		up, note, err := p.runUpscaylOnce(ctx, workImg, modelID, tile, onProgress)
 		if err == nil {
-			if err = checkUpscaleMatches(img, up); err == nil {
+			if err = checkUpscaleMatches(workImg, up); err == nil {
+				if hasAlpha {
+					up = applyScaledAlpha(up, img)
+				}
 				if tile > 0 {
 					note += fmt.Sprintf(" (retried with %dpx tiles)", tile)
 				}
@@ -302,7 +331,75 @@ func resolveTargetDimensions(spec rules.RuleSpec, srcW int, srcH int) (int, int)
 	return srcW, srcH
 }
 
-func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64) image.Image {
+func normalizeRemoveBGMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "card", "id", "document":
+		return "card"
+	case "subject", "fg", "foreground":
+		return "subject"
+	default:
+		return ""
+	}
+}
+
+func hasTransparentPixels(img image.Image) bool {
+	if img == nil {
+		return false
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	stepX := max(1, w/32)
+	stepY := max(1, h/32)
+	for y := b.Min.Y; y < b.Max.Y; y += stepY {
+		for x := b.Min.X; x < b.Max.X; x += stepX {
+			_, _, _, a := img.At(x, y).RGBA()
+			if a>>8 < 250 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func applyScaledAlpha(rgbSrc, alphaRef image.Image) *image.RGBA {
+	ab := alphaRef.Bounds()
+	maskSrc := image.NewAlpha(image.Rect(0, 0, ab.Dx(), ab.Dy()))
+	for y := 0; y < ab.Dy(); y++ {
+		for x := 0; x < ab.Dx(); x++ {
+			_, _, _, a := alphaRef.At(ab.Min.X+x, ab.Min.Y+y).RGBA()
+			maskSrc.SetAlpha(x, y, color.Alpha{A: uint8(a >> 8)})
+		}
+	}
+
+	db := rgbSrc.Bounds()
+	w, h := db.Dx(), db.Dy()
+	scaledMask := image.NewAlpha(image.Rect(0, 0, w, h))
+	xdraw.BiLinear.Scale(scaledMask, scaledMask.Bounds(), maskSrc, maskSrc.Bounds(), xdraw.Src, nil)
+
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			a := scaledMask.AlphaAt(x, y).A
+			if a == 0 {
+				continue
+			}
+			r, g, b, _ := rgbSrc.At(db.Min.X+x, db.Min.Y+y).RGBA()
+			r8, g8, b8 := uint8(r>>8), uint8(g>>8), uint8(b>>8)
+			out.SetRGBA(x, y, color.RGBA{
+				R: uint8((uint16(r8) * uint16(a)) / 255),
+				G: uint8((uint16(g8) * uint16(a)) / 255),
+				B: uint8((uint16(b8) * uint16(a)) / 255),
+				A: a,
+			})
+		}
+	}
+	return out
+}
+
+func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool) image.Image {
 	sb := src.Bounds()
 	srcW, srcH := sb.Dx(), sb.Dy()
 	if srcW == targetW && srcH == targetH {
@@ -311,7 +408,9 @@ func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focu
 
 	if fitMode == "contain" {
 		dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
-		draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+		if !preserveAlpha {
+			draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+		}
 
 		scale := math.Min(float64(targetW)/float64(srcW), float64(targetH)/float64(srcH))
 		drawW := max(1, int(math.Round(float64(srcW)*scale)))

@@ -17,47 +17,24 @@ static void bbpRunOnMainSync(void (^block)(void)) {
 	}
 }
 
-@interface BBPNotchPanel : NSPanel
-@property (nonatomic, weak) WKWebView *webView;
+@interface BBPWebView : WKWebView
 @end
 
-@implementation BBPNotchPanel
-- (BOOL)canBecomeKeyWindow {
+@implementation BBPWebView
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+	(void)event;
 	return YES;
 }
-- (BOOL)canBecomeMainWindow {
-	return YES;
-}
-- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen {
-	(void)screen;
-	// Allow the notch panel to sit flush at the very top edge over the macOS menu bar.
-	return frameRect;
-}
-- (void)sendEvent:(NSEvent *)event {
-	if (event.type == NSEventTypeLeftMouseDown) {
-		[NSApp activateIgnoringOtherApps:YES];
-		[self makeKeyAndOrderFront:nil];
-	}
-	[super sendEvent:event];
-}
-- (BOOL)performKeyEquivalent:(NSEvent *)event {
-	if ([super performKeyEquivalent:event]) {
-		return YES;
-	}
-	NSEventModifierFlags flags = [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
-	if (flags == NSEventModifierFlagCommand && [[[event charactersIgnoringModifiers] lowercaseString] isEqualToString:@"v"]) {
-		if (self.webView) {
-			[self.webView evaluateJavaScript:@"window.__bbpHotkeyPaste && window.__bbpHotkeyPaste()" completionHandler:nil];
-			return YES;
-		}
-	}
-	return NO;
-}
+@end
+
+@interface BBPNotchPanel : NSPanel
+@property (nonatomic, weak) WKWebView *webView;
 @end
 
 @interface BBPNotchDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property (nonatomic, assign) BBPNotchPanel *panel;
 @property (nonatomic, assign) WKWebView *webView;
+@property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, assign) bbpInvokeHandler invokeHandler;
 @property (nonatomic, assign) void *invokeCtx;
 @property (nonatomic, assign) bbpStateHandler stateHandler;
@@ -73,16 +50,68 @@ static void bbpRunOnMainSync(void (^block)(void)) {
 @property (nonatomic, assign) BOOL expanded;
 @property (nonatomic, assign) BOOL pinned;
 @property (nonatomic, assign) BOOL locked;
+@property (nonatomic, assign) BOOL modalOpen;
 @property (nonatomic, assign) BOOL clickThrough;
 @property (nonatomic, assign) BOOL hotkeyRegistered;
 @property (nonatomic, assign) EventHotKeyRef pasteHotKeyRef;
 @property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, strong) id globalClickMonitor;
+@property (nonatomic, strong) id localClickMonitor;
 @property (nonatomic, strong) NSDate *leaveSince;
 @property (nonatomic, strong) NSDate *startupUntil;
+- (BOOL)isPointInCard:(NSPoint)pt;
+- (BOOL)isPointInNotch:(NSPoint)pt;
+- (void)dismissFromOutside:(BOOL)force;
 @end
 
 static BBPNotchDelegate *gDelegate = nil;
 static bbpDispatchHandler gDispatchFn = NULL;
+
+@implementation BBPNotchPanel
+- (BOOL)canBecomeKeyWindow {
+	return YES;
+}
+- (BOOL)canBecomeMainWindow {
+	return YES;
+}
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen {
+	(void)screen;
+	// Allow the notch panel to sit flush at the very top edge over the macOS menu bar.
+	return frameRect;
+}
+- (void)sendEvent:(NSEvent *)event {
+	[super sendEvent:event];
+	if (event.type == NSEventTypeLeftMouseDown) {
+		[self makeKeyAndOrderFront:nil];
+		if (![NSApp isActive]) {
+			[NSApp activateIgnoringOtherApps:YES];
+		}
+	}
+}
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+	if ([super performKeyEquivalent:event]) {
+		return YES;
+	}
+	if (event.keyCode == kVK_Escape && gDelegate && gDelegate.expanded && !gDelegate.modalOpen) {
+		[gDelegate dismissFromOutside:YES];
+		return YES;
+	}
+	NSEventModifierFlags flags = [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
+	if (flags == NSEventModifierFlagCommand && [[[event charactersIgnoringModifiers] lowercaseString] isEqualToString:@"v"]) {
+		if (self.webView) {
+			[self.webView evaluateJavaScript:@"window.__bbpHotkeyPaste && window.__bbpHotkeyPaste()" completionHandler:nil];
+			return YES;
+		}
+	}
+	return NO;
+}
+- (void)cancelOperation:(id)sender {
+	(void)sender;
+	if (gDelegate && gDelegate.expanded && !gDelegate.modalOpen) {
+		[gDelegate dismissFromOutside:YES];
+	}
+}
+@end
 
 static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRef theEvent, void *userData) {
 	(void)nextHandler;
@@ -98,7 +127,40 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
 	(void)sender;
+	return NO;
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+	(void)sender;
+	(void)flag;
+	[self setExpandedState:YES];
 	return YES;
+}
+
+- (void)statusOpenNotch:(id)sender {
+	(void)sender;
+	[NSApp activateIgnoringOtherApps:YES];
+	[self setExpandedState:YES];
+}
+
+- (void)statusQuitApp:(id)sender {
+	(void)sender;
+	bbpTerminateApp();
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+	(void)notification;
+	NSLog(@"[BBP] applicationWillTerminate");
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+	(void)notification;
+	NSLog(@"[BBP] windowWillClose");
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+	NSLog(@"[BBP] WebContent process terminated; reloading");
+	[webView reload];
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
@@ -123,10 +185,8 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 		return;
 	}
 	if ([name isEqualToString:@"bbpWindowDrag"] && self.panel) {
-		NSEvent *ev = [NSApp currentEvent];
-		if (ev && ev.type == NSEventTypeLeftMouseDown) {
-			[self.panel performWindowDragWithEvent:ev];
-		}
+		// Notch HUD stays anchored at top-center of the screen; ignore drags so
+		// clicking near top-row buttons cannot shift the borderless canvas away.
 	}
 	if (self.invokeHandler) {
 		const char *cName = [name UTF8String];
@@ -181,23 +241,54 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 	}
 }
 
+- (BOOL)isPointInCard:(NSPoint)pt {
+	if (!self.panel) return NO;
+	NSRect pf = [self.panel frame];
+	CGFloat centerX = NSMidX(pf);
+	CGFloat topY = NSMaxY(pf);
+	return fabs(pt.x - centerX) <= ((CGFloat)self.cardW * 0.5 + 6.0) &&
+	       pt.y <= topY + 2.0 &&
+	       pt.y >= topY - ((CGFloat)self.topOffset + (CGFloat)self.cardH + 8.0);
+}
+
+- (BOOL)isPointInNotch:(NSPoint)pt {
+	if (!self.panel) return NO;
+	NSRect pf = [self.panel frame];
+	CGFloat centerX = NSMidX(pf);
+	CGFloat topY = NSMaxY(pf);
+	return fabs(pt.x - centerX) <= ((CGFloat)self.notchW * 0.5 + 16.0) &&
+	       pt.y <= topY + 2.0 &&
+	       pt.y >= topY - ((CGFloat)self.notchH + 8.0);
+}
+
+- (void)dismissFromOutside:(BOOL)force {
+	if (!self.expanded || self.modalOpen) {
+		return;
+	}
+	if (!force && self.pinned) {
+		return;
+	}
+	if (force && self.pinned) {
+		self.pinned = NO;
+	}
+	self.locked = NO;
+	self.startupUntil = nil;
+	self.leaveSince = nil;
+	if (self.webView) {
+		NSString *js = force ? @"window.__bbpDismiss && window.__bbpDismiss(true)" : @"window.__bbpDismiss && window.__bbpDismiss(false)";
+		[self.webView evaluateJavaScript:js completionHandler:nil];
+	}
+	[self setExpandedState:NO];
+}
+
 - (void)pollCursor:(NSTimer *)timer {
 	(void)timer;
 	if (!self.panel) {
 		return;
 	}
 	NSPoint pt = [NSEvent mouseLocation];
-	NSRect pf = [self.panel frame];
-	CGFloat centerX = NSMidX(pf);
-	CGFloat topY = NSMaxY(pf);
-
-	BOOL inNotch = fabs(pt.x - centerX) <= ((CGFloat)self.notchW * 0.5 + 16.0) &&
-	               pt.y <= topY + 2.0 &&
-	               pt.y >= topY - ((CGFloat)self.notchH + 8.0);
-
-	BOOL inCard = fabs(pt.x - centerX) <= ((CGFloat)self.cardW * 0.5 + 6.0) &&
-	              pt.y <= topY + 2.0 &&
-	              pt.y >= topY - ((CGFloat)self.topOffset + (CGFloat)self.cardH + 8.0);
+	BOOL inNotch = [self isPointInNotch:pt];
+	BOOL inCard = [self isPointInCard:pt];
 
 	BOOL inStartupPeek = (self.startupUntil && [[NSDate date] compare:self.startupUntil] == NSOrderedAscending);
 	if (inStartupPeek && inCard) {
@@ -275,10 +366,11 @@ static NSString *bbpBridgeScript(void) {
 		"};"
 		"const names = ["
 		"  'bbpBootstrap','bbpParseRule','bbpSetSourceDataURL',"
-		"  'bbpPickFile','bbpPasteClipboard','bbpProcess','bbpStartProcess',"
+		"  'bbpPickFile','bbpPasteClipboard','bbpProcess','bbpStartProcess','bbpPostCrop',"
+		"  'bbpSetSlotDataURL','bbpPickSlotFile','bbpPasteSlotClipboard','bbpSwapSlots','bbpStartStitchA4',"
 		"  'bbpCopyAgain','bbpSaveAs','bbpRevealOutput',"
 		"  'bbpWindowDrag','bbpWindowMinimize','bbpWindowClose',"
-		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetInteractionLock','bbpSetExpanded'"
+		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetPeekSize','bbpSetInteractionLock','bbpSetExpanded'"
 		"];"
 		"for (const name of names) {"
 		"  window[name] = function(...args) {"
@@ -305,8 +397,10 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 	gDispatchFn = dispatchFn;
 
 	bbpRunOnMainSync(^{
+		[[NSProcessInfo processInfo] disableAutomaticTermination:@"BoomBoomPaste notch utility"];
+		[[NSProcessInfo processInfo] disableSuddenTermination];
 		[NSApplication sharedApplication];
-		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
 		bbpSetupMainMenu();
 
 		EventTypeSpec spec;
@@ -330,7 +424,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		NSScreen *scr = [NSScreen mainScreen] ?: [[NSScreen screens] firstObject];
 		NSRect sf = scr ? [scr frame] : NSMakeRect(0, 0, 1440, 900);
 		CGFloat fullW = sf.size.width;
-		CGFloat fullH = sf.size.height < 640 ? sf.size.height : 640;
+		CGFloat fullH = sf.size.height < 680 ? sf.size.height : 680;
 		(void)canvasW;
 		(void)canvasH;
 		gDelegate.canvasW = (int)fullW;
@@ -350,12 +444,13 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		[panel setOpaque:NO];
 		[panel setBackgroundColor:[NSColor clearColor]];
 		[panel setHasShadow:NO];
-		[panel setLevel:(NSMainMenuWindowLevel + 2)];
+		[panel setLevel:NSStatusWindowLevel];
 		[panel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
 		                             NSWindowCollectionBehaviorFullScreenAuxiliary |
 		                             NSWindowCollectionBehaviorStationary |
 		                             NSWindowCollectionBehaviorIgnoresCycle];
 		[panel setHidesOnDeactivate:NO];
+		[panel setCanHide:NO];
 		[panel setFloatingPanel:YES];
 		[panel setBecomesKeyOnlyIfNeeded:NO];
 		[panel setMovableByWindowBackground:NO];
@@ -364,6 +459,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		[panel setDelegate:gDelegate];
 
 		WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+		cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
 		WKUserContentController *ucc = [[WKUserContentController alloc] init];
 		WKUserScript *script = [[WKUserScript alloc] initWithSource:bbpBridgeScript()
 		                                              injectionTime:WKUserScriptInjectionTimeAtDocumentStart
@@ -372,7 +468,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		[ucc addScriptMessageHandler:gDelegate name:@"bbp"];
 		cfg.userContentController = ucc;
 
-		WKWebView *webView = [[WKWebView alloc] initWithFrame:[[panel contentView] bounds] configuration:cfg];
+		BBPWebView *webView = [[BBPWebView alloc] initWithFrame:[[panel contentView] bounds] configuration:cfg];
 		[webView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 		[webView setValue:@NO forKey:@"drawsBackground"];
 		[webView setAllowsMagnification:NO];
@@ -383,6 +479,36 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 
 		gDelegate.panel = panel;
 		gDelegate.webView = webView;
+
+		// Top-right macOS menu bar item so user can always open or quit BoomBoomPaste.
+		NSStatusItem *statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
+		if (statusItem.button) {
+			NSImage *icon = [NSImage imageWithSize:NSMakeSize(16, 16) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
+				(void)dstRect;
+				[[NSColor labelColor] setStroke];
+				NSBezierPath *outer = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1.5, 2.5, 13, 11) xRadius:3 yRadius:3];
+				[outer setLineWidth:1.4];
+				[outer stroke];
+				NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(4.5, 10.2, 7, 1.8) xRadius:0.9 yRadius:0.9];
+				[[NSColor labelColor] setFill];
+				[pill fill];
+				return YES;
+			}];
+			[icon setTemplate:YES];
+			statusItem.button.image = icon;
+			statusItem.button.toolTip = @"BoomBoomPaste";
+		}
+		NSMenu *statusMenu = [[NSMenu alloc] init];
+		NSMenuItem *openItem = [[NSMenuItem alloc] initWithTitle:@"Open Notch" action:@selector(statusOpenNotch:) keyEquivalent:@""];
+		[openItem setTarget:gDelegate];
+		[statusMenu addItem:openItem];
+		[statusMenu addItem:[NSMenuItem separatorItem]];
+		NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit BoomBoomPaste" action:@selector(statusQuitApp:) keyEquivalent:@"q"];
+		[quitItem setTarget:gDelegate];
+		[statusMenu addItem:quitItem];
+		statusItem.menu = statusMenu;
+		gDelegate.statusItem = statusItem;
+
 		result = (__bridge_retained void *)panel;
 	});
 	return result;
@@ -420,6 +546,7 @@ void bbpRunApp(void *winPtr) {
 }
 
 void bbpTerminateApp(void) {
+	NSLog(@"[BBP] bbpTerminateApp requested");
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (gDelegate) {
 			[gDelegate setPasteHotKeyActive:NO];
@@ -455,6 +582,30 @@ void bbpNotchStart(void *winPtr) {
 		                                    repeats:YES];
 		[[NSRunLoop mainRunLoop] addTimer:t forMode:NSRunLoopCommonModes];
 		gDelegate.pollTimer = t;
+
+		if (!gDelegate.globalClickMonitor) {
+			gDelegate.globalClickMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
+			                                                                      handler:^(NSEvent *ev) {
+				(void)ev;
+				if (!gDelegate || !gDelegate.expanded || gDelegate.pinned || gDelegate.modalOpen) return;
+				NSPoint pt = [NSEvent mouseLocation];
+				if (![gDelegate isPointInCard:pt] && ![gDelegate isPointInNotch:pt]) {
+					[gDelegate dismissFromOutside:NO];
+				}
+			}];
+		}
+		if (!gDelegate.localClickMonitor) {
+			gDelegate.localClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+			                                                                    handler:^NSEvent *(NSEvent *ev) {
+				if (gDelegate && gDelegate.expanded && !gDelegate.pinned && !gDelegate.modalOpen) {
+					NSPoint pt = [NSEvent mouseLocation];
+					if (![gDelegate isPointInCard:pt] && ![gDelegate isPointInNotch:pt]) {
+						[gDelegate dismissFromOutside:NO];
+					}
+				}
+				return ev;
+			}];
+		}
 	});
 }
 
@@ -466,6 +617,14 @@ void bbpNotchStop(void *winPtr) {
 			[gDelegate.pollTimer invalidate];
 			gDelegate.pollTimer = nil;
 		}
+		if (gDelegate.globalClickMonitor) {
+			[NSEvent removeMonitor:gDelegate.globalClickMonitor];
+			gDelegate.globalClickMonitor = nil;
+		}
+		if (gDelegate.localClickMonitor) {
+			[NSEvent removeMonitor:gDelegate.localClickMonitor];
+			gDelegate.localClickMonitor = nil;
+		}
 		[gDelegate setPasteHotKeyActive:NO];
 	});
 }
@@ -476,6 +635,15 @@ void bbpNotchSetCardDimensions(void *winPtr, int cardW, int cardH) {
 		if (!gDelegate) return;
 		gDelegate.cardW = cardW;
 		gDelegate.cardH = cardH;
+	});
+}
+
+void bbpNotchSetPeekDimensions(void *winPtr, int notchW, int notchH) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.notchW = notchW;
+		gDelegate.notchH = notchH;
 	});
 }
 
@@ -510,14 +678,7 @@ void bbpNotchSetExpanded(void *winPtr, int open) {
 }
 
 void bbpStartDrag(void *winPtr) {
-	if (!winPtr) return;
-	bbpRunOnMainSync(^{
-		NSWindow *win = (__bridge NSWindow *)winPtr;
-		NSEvent *ev = [NSApp currentEvent];
-		if (ev && ev.type == NSEventTypeLeftMouseDown) {
-			[win performWindowDragWithEvent:ev];
-		}
-	});
+	(void)winPtr;
 }
 
 void bbpMinimizeWindow(void *winPtr) {
@@ -529,6 +690,7 @@ char *bbpPickOpenImageFile(void *winPtr) {
 	(void)winPtr;
 	__block char *selected = NULL;
 	bbpRunOnMainSync(^{
+		if (gDelegate) gDelegate.modalOpen = YES;
 		[NSApp activateIgnoringOtherApps:YES];
 		NSOpenPanel *panel = [NSOpenPanel openPanel];
 		[panel setTitle:@"Select Image"];
@@ -546,6 +708,7 @@ char *bbpPickOpenImageFile(void *winPtr) {
 				selected = strdup([[url path] UTF8String]);
 			}
 		}
+		if (gDelegate) gDelegate.modalOpen = NO;
 	});
 	return selected;
 }
@@ -556,6 +719,7 @@ char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *
 	NSString *extStr = ext ? [[NSString stringWithUTF8String:ext] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] : @"";
 	__block char *selected = NULL;
 	bbpRunOnMainSync(^{
+		if (gDelegate) gDelegate.modalOpen = YES;
 		[NSApp activateIgnoringOtherApps:YES];
 		NSSavePanel *panel = [NSSavePanel savePanel];
 		[panel setTitle:@"Save Processed Image"];
@@ -576,6 +740,7 @@ char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *
 				selected = strdup([[url path] UTF8String]);
 			}
 		}
+		if (gDelegate) gDelegate.modalOpen = NO;
 	});
 	return selected;
 }

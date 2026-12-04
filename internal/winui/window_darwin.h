@@ -22,6 +22,7 @@ void bbpDispatchMain(uint64_t fnID);
 void bbpNotchStart(void *winPtr);
 void bbpNotchStop(void *winPtr);
 void bbpNotchSetCardDimensions(void *winPtr, int cardW, int cardH);
+void bbpNotchSetPeekDimensions(void *winPtr, int notchW, int notchH);
 void bbpNotchSetPinned(void *winPtr, int pinned);
 void bbpNotchSetLocked(void *winPtr, int locked);
 void bbpNotchSetExpanded(void *winPtr, int open);

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"unsafe"
 
+	"golang.org/x/image/draw"
+
 	"boomboompaste/internal/clipboard"
 	"boomboompaste/internal/pipeline"
 	"boomboompaste/internal/rules"
@@ -52,12 +54,36 @@ type SourceInfo struct {
 
 // ProcessInput matches the JSON request sent by the UI.
 type ProcessInput struct {
-	RuleText    string  `json:"ruleText"`
-	ModelID     string  `json:"modelId"`
-	UpscaleMode string  `json:"upscaleMode"`
-	FitMode     string  `json:"fitMode"`
-	FocusX      float64 `json:"focusX"`
-	FocusY      float64 `json:"focusY"`
+	RuleText    string             `json:"ruleText"`
+	ModelID     string             `json:"modelId"`
+	UpscaleMode string             `json:"upscaleMode"`
+	FitMode     string             `json:"fitMode"`
+	FocusX      float64            `json:"focusX"`
+	FocusY      float64            `json:"focusY"`
+	PreCrop     *pipeline.NormRect `json:"preCrop,omitempty"`
+	RotateDeg   int                `json:"rotateDeg"`
+	RemoveBG    string             `json:"removeBg"`
+}
+
+// PostCropInput crops the latest processed output image.
+type PostCropInput struct {
+	Crop     pipeline.NormRect `json:"crop"`
+	RuleText string            `json:"ruleText"`
+}
+
+// StitchA4Input configures two-image A4 sheet stitching.
+type StitchA4Input struct {
+	FrontCrop   *pipeline.NormRect `json:"frontCrop,omitempty"`
+	BackCrop    *pipeline.NormRect `json:"backCrop,omitempty"`
+	FrontRotate int                `json:"frontRotate"`
+	BackRotate  int                `json:"backRotate"`
+	Layout      string             `json:"layout"`
+	RuleText    string             `json:"ruleText"`
+	ModelID     string             `json:"modelId"`
+	UpscaleMode string             `json:"upscaleMode"`
+	CardScale   float64            `json:"cardScale"`
+	Border      bool               `json:"border"`
+	RemoveBG    string             `json:"removeBg"`
 }
 
 // ProcessResponse returns the processed metrics, preview URL, and clipboard status.
@@ -75,6 +101,7 @@ type WindowBridge interface {
 	Terminate()
 	Dispatch(func())
 	SetCardDimensions(w int, h int)
+	SetPeekDimensions(w int, h int)
 	SetPinned(pinned bool)
 	SetLocked(locked bool)
 	SetExpanded(open bool)
@@ -93,6 +120,12 @@ type App struct {
 	sourceBytes []byte
 	sourceName  string
 	sourcePrev  []byte
+	frontBytes  []byte
+	frontName   string
+	frontPrev   []byte
+	backBytes   []byte
+	backName    string
+	backPrev    []byte
 	lastResult  *pipeline.Result
 	lastPrev    []byte
 	beforePrev  []byte
@@ -148,9 +181,11 @@ func (a *App) startLocalServer(uiFS fs.FS) error {
 
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(uiFS)))
-	mux.HandleFunc("/preview/source", a.handleSourcePreview)
-	mux.HandleFunc("/preview/output", a.handleOutputPreview)
-	mux.HandleFunc("/preview/before", a.handleBeforePreview)
+	mux.HandleFunc("/preview/source", a.handlePreview(func() []byte { return a.sourcePrev }))
+	mux.HandleFunc("/preview/output", a.handlePreview(func() []byte { return a.lastPrev }))
+	mux.HandleFunc("/preview/before", a.handlePreview(func() []byte { return a.beforePrev }))
+	mux.HandleFunc("/preview/front", a.handlePreview(func() []byte { return a.frontPrev }))
+	mux.HandleFunc("/preview/back", a.handlePreview(func() []byte { return a.backPrev }))
 
 	a.server = &http.Server{Handler: mux}
 	a.baseURL = "http://" + ln.Addr().String() + "/"
@@ -160,43 +195,19 @@ func (a *App) startLocalServer(uiFS fs.FS) error {
 	return nil
 }
 
-func (a *App) handleSourcePreview(w http.ResponseWriter, _ *http.Request) {
-	a.mu.RLock()
-	data := a.sourcePrev
-	a.mu.RUnlock()
-	if len(data) == 0 {
-		http.NotFound(w, nil)
-		return
+func (a *App) handlePreview(getter func() []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		a.mu.RLock()
+		data := getter()
+		a.mu.RUnlock()
+		if len(data) == 0 {
+			http.NotFound(w, nil)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(data)
 	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(data)
-}
-
-func (a *App) handleOutputPreview(w http.ResponseWriter, _ *http.Request) {
-	a.mu.RLock()
-	data := a.lastPrev
-	a.mu.RUnlock()
-	if len(data) == 0 {
-		http.NotFound(w, nil)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(data)
-}
-
-func (a *App) handleBeforePreview(w http.ResponseWriter, _ *http.Request) {
-	a.mu.RLock()
-	data := a.beforePrev
-	a.mu.RUnlock()
-	if len(data) == 0 {
-		http.NotFound(w, nil)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(data)
 }
 
 // Bootstrap returns initial presets, discovered models, and brand strings.
@@ -219,41 +230,100 @@ func (a *App) ParseRule(text string) ParseRuleResponse {
 	return ParseRuleResponse{OK: true, Spec: spec}
 }
 
+// SetSlotDataURL stores an image for an A4 stitch slot ("front" or "back").
+func (a *App) SetSlotDataURL(slot string, fileName string, dataURL string) (SourceInfo, error) {
+	data, err := decodeDataURL(dataURL)
+	if err != nil {
+		return SourceInfo{}, err
+	}
+	return a.storeSlot(slot, fileName, data)
+}
+
+// PickSlotFile opens the native file picker for an A4 stitch slot ("front" or "back").
+func (a *App) PickSlotFile(slot string) (SourceInfo, error) {
+	fileName, data, err := a.pickImageBytes()
+	if err != nil {
+		return SourceInfo{}, err
+	}
+	return a.storeSlot(slot, fileName, data)
+}
+
+// PasteSlotClipboard loads a clipboard image into an A4 stitch slot ("front" or "back").
+func (a *App) PasteSlotClipboard(slot string) (SourceInfo, error) {
+	clipImg, err := clipboard.ReadImage()
+	if err != nil {
+		return SourceInfo{}, err
+	}
+	return a.storeSlot(slot, clipImg.FileName, clipImg.Data)
+}
+
+// SwapSlots exchanges the loaded front and back A4 stitch images.
+func (a *App) SwapSlots() error {
+	a.mu.Lock()
+	a.frontBytes, a.backBytes = a.backBytes, a.frontBytes
+	a.frontName, a.backName = a.backName, a.frontName
+	a.frontPrev, a.backPrev = a.backPrev, a.frontPrev
+	a.mu.Unlock()
+	return nil
+}
+
 // SetSourceDataURL stores an image sent as a data URL or base64 payload from the UI.
 func (a *App) SetSourceDataURL(fileName string, dataURL string) (SourceInfo, error) {
+	data, err := decodeDataURL(dataURL)
+	if err != nil {
+		return SourceInfo{}, err
+	}
+	return a.storeSource(fileName, data)
+}
+
+func decodeDataURL(dataURL string) ([]byte, error) {
 	rawBase64 := dataURL
 	if idx := strings.Index(dataURL, ","); idx >= 0 {
 		rawBase64 = dataURL[idx+1:]
 	}
 	data, err := base64.StdEncoding.DecodeString(rawBase64)
 	if err != nil {
-		return SourceInfo{}, fmt.Errorf("invalid image payload: %w", err)
+		return nil, fmt.Errorf("invalid image payload: %w", err)
 	}
-	return a.storeSource(fileName, data)
+	return data, nil
 }
 
 // PickFile opens the native file picker and loads the chosen image.
 func (a *App) PickFile() (SourceInfo, error) {
+	fileName, data, err := a.pickImageBytes()
+	if err != nil {
+		return SourceInfo{}, err
+	}
+	return a.storeSource(fileName, data)
+}
+
+func (a *App) pickImageBytes() (string, []byte, error) {
 	a.mu.RLock()
 	w := a.window
 	a.mu.RUnlock()
 
 	var hwnd unsafe.Pointer
+	keepLocked := false
 	if w != nil {
 		hwnd = w.HWND()
 		w.SetLocked(true)
-		defer w.SetLocked(false)
+		defer func() {
+			if !keepLocked {
+				w.SetLocked(false)
+			}
+		}()
 	}
 
 	path, ok := winui.PickOpenImageFile(hwnd)
 	if !ok {
-		return SourceInfo{}, fmt.Errorf("cancelled")
+		return "", nil, fmt.Errorf("cancelled")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return SourceInfo{}, err
+		return "", nil, err
 	}
-	return a.storeSource(filepath.Base(path), data)
+	keepLocked = true
+	return filepath.Base(path), data, nil
 }
 
 // PasteFromClipboard loads an image file or screenshot directly from the Windows clipboard.
@@ -265,20 +335,60 @@ func (a *App) PasteFromClipboard() (SourceInfo, error) {
 	return a.storeSource(clipImg.FileName, clipImg.Data)
 }
 
-func (a *App) storeSource(fileName string, data []byte) (SourceInfo, error) {
+func encodeSourcePreview(data []byte) (int, int, string, []byte, error) {
 	img, format, err := decodeAny(data)
 	if err != nil {
-		return SourceInfo{}, fmt.Errorf("unsupported image: %w", err)
+		return 0, 0, "", nil, fmt.Errorf("unsupported image: %w", err)
 	}
+	prevImg := makePreviewImage(img, 800)
 	var previewBuf bytes.Buffer
-	if err := png.Encode(&previewBuf, img); err != nil {
+	if err := png.Encode(&previewBuf, prevImg); err != nil {
+		return 0, 0, "", nil, err
+	}
+	return img.Bounds().Dx(), img.Bounds().Dy(), format, previewBuf.Bytes(), nil
+}
+
+func (a *App) storeSlot(slot string, fileName string, data []byte) (SourceInfo, error) {
+	w, h, format, prev, err := encodeSourcePreview(data)
+	if err != nil {
+		return SourceInfo{}, err
+	}
+	a.mu.Lock()
+	a.prevVersion++
+	ver := a.prevVersion
+	route := "front"
+	if strings.EqualFold(slot, "back") {
+		a.backBytes = data
+		a.backName = fileName
+		a.backPrev = prev
+		route = "back"
+	} else {
+		a.frontBytes = data
+		a.frontName = fileName
+		a.frontPrev = prev
+	}
+	a.mu.Unlock()
+
+	return SourceInfo{
+		FileName:   fileName,
+		Width:      w,
+		Height:     h,
+		Bytes:      len(data),
+		Format:     format,
+		PreviewURL: fmt.Sprintf("%spreview/%s?v=%d", a.baseURL, route, ver),
+	}, nil
+}
+
+func (a *App) storeSource(fileName string, data []byte) (SourceInfo, error) {
+	w, h, format, prev, err := encodeSourcePreview(data)
+	if err != nil {
 		return SourceInfo{}, err
 	}
 
 	a.mu.Lock()
 	a.sourceBytes = data
 	a.sourceName = fileName
-	a.sourcePrev = previewBuf.Bytes()
+	a.sourcePrev = prev
 	a.lastResult = nil
 	a.lastPrev = nil
 	a.beforePrev = nil
@@ -288,8 +398,8 @@ func (a *App) storeSource(fileName string, data []byte) (SourceInfo, error) {
 
 	return SourceInfo{
 		FileName:   fileName,
-		Width:      img.Bounds().Dx(),
-		Height:     img.Bounds().Dy(),
+		Width:      w,
+		Height:     h,
 		Bytes:      len(data),
 		Format:     format,
 		PreviewURL: fmt.Sprintf("%spreview/source?v=%d", a.baseURL, ver),
@@ -301,11 +411,62 @@ func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
 	return a.process(req, nil)
 }
 
-// StartProcess runs Process in the background and returns immediately, so the
-// window keeps painting (bindings run on the UI thread). The page receives
-// window.__bbpProgress(pct) while Upscayl runs, then exactly one of
-// window.__bbpProcessDone(response) or window.__bbpProcessFailed(message).
+// StartProcess runs Process in the background and returns immediately.
 func (a *App) StartProcess(req ProcessInput) error {
+	return a.runBackground(func(onProgress func(pct float64)) (ProcessResponse, error) {
+		return a.process(req, onProgress)
+	})
+}
+
+// StartStitchA4 arranges front + back slots on a white A4 sheet in the background.
+func (a *App) StartStitchA4(req StitchA4Input) error {
+	return a.runBackground(func(onProgress func(pct float64)) (ProcessResponse, error) {
+		a.mu.RLock()
+		frontBytes, frontName := a.frontBytes, a.frontName
+		backBytes, backName := a.backBytes, a.backName
+		a.mu.RUnlock()
+
+		res, err := a.processor.StitchA4(context.Background(), pipeline.StitchInput{
+			FrontBytes:  frontBytes,
+			BackBytes:   backBytes,
+			FrontName:   frontName,
+			BackName:    backName,
+			FrontCrop:   req.FrontCrop,
+			BackCrop:    req.BackCrop,
+			FrontRotate: req.FrontRotate,
+			BackRotate:  req.BackRotate,
+			Layout:      req.Layout,
+			RuleText:    req.RuleText,
+			ModelID:     req.ModelID,
+			UpscaleMode: req.UpscaleMode,
+			CardScale:   req.CardScale,
+			Border:      req.Border,
+			RemoveBG:    req.RemoveBG,
+			Progress:    onProgress,
+		})
+		if err != nil {
+			return ProcessResponse{}, err
+		}
+		return a.finalizeResult(res), nil
+	})
+}
+
+// PostCrop crops the latest processed output image and copies the cropped file to clipboard.
+func (a *App) PostCrop(req PostCropInput) (ProcessResponse, error) {
+	a.mu.RLock()
+	prev := a.lastResult
+	a.mu.RUnlock()
+	if prev == nil {
+		return ProcessResponse{}, fmt.Errorf("nothing processed yet")
+	}
+	res, err := a.processor.CropPost(*prev, req.Crop, req.RuleText)
+	if err != nil {
+		return ProcessResponse{}, err
+	}
+	return a.finalizeResult(res), nil
+}
+
+func (a *App) runBackground(work func(onProgress func(pct float64)) (ProcessResponse, error)) error {
 	a.mu.Lock()
 	w := a.window
 	if a.processing {
@@ -323,7 +484,7 @@ func (a *App) StartProcess(req ProcessInput) error {
 
 	go func() {
 		lastPct := -1
-		resp, err := a.process(req, func(pct float64) {
+		resp, err := work(func(pct float64) {
 			if p := int(pct); p != lastPct {
 				lastPct = p
 				w.Eval(fmt.Sprintf("window.__bbpProgress && window.__bbpProgress(%d)", p))
@@ -368,26 +529,33 @@ func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessRe
 		FitMode:     req.FitMode,
 		FocusX:      req.FocusX,
 		FocusY:      req.FocusY,
+		PreCrop:     req.PreCrop,
+		RotateDeg:   req.RotateDeg,
+		RemoveBG:    req.RemoveBG,
 		Progress:    onProgress,
 	})
 	if err != nil {
 		return ProcessResponse{}, err
 	}
+	return a.finalizeResult(res), nil
+}
 
-	// Decode output back to PNG preview so WebView2 renders exact compressed pixels cleanly.
+func (a *App) finalizeResult(res pipeline.Result) ProcessResponse {
 	outImg, _, err := decodeAny(res.EncodedBytes)
 	var outPrevBytes []byte
 	if err == nil {
+		prev := makePreviewImage(outImg, 1000)
 		var buf bytes.Buffer
-		if png.Encode(&buf, outImg) == nil {
+		if png.Encode(&buf, prev) == nil {
 			outPrevBytes = buf.Bytes()
 		}
 	}
 
 	var beforePrevBytes []byte
 	if res.BeforeImage != nil {
+		prev := makePreviewImage(res.BeforeImage, 1000)
 		var buf bytes.Buffer
-		if png.Encode(&buf, res.BeforeImage) == nil {
+		if png.Encode(&buf, prev) == nil {
 			beforePrevBytes = buf.Bytes()
 		}
 	}
@@ -412,7 +580,7 @@ func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessRe
 		BeforePreviewURL: fmt.Sprintf("%spreview/before?v=%d", a.baseURL, ver),
 		ClipboardCopied:  clipErr == nil,
 		ClipboardError:   clipErrStr,
-	}, nil
+	}
 }
 
 // CopyAgain copies the latest generated image file back onto the Windows clipboard.
@@ -509,6 +677,15 @@ func (a *App) ResizeWindow(width int, height int) {
 	}
 }
 
+func (a *App) SetPeekSize(width int, height int) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetPeekDimensions(width, height)
+	}
+}
+
 func (a *App) SetInteractionLock(locked bool) {
 	a.mu.RLock()
 	w := a.window
@@ -529,6 +706,23 @@ func (a *App) SetExpanded(open bool) {
 
 func decodeAny(data []byte) (image.Image, string, error) {
 	return pipeline.DecodeNormalized(data)
+}
+
+func makePreviewImage(img image.Image, maxSide int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= maxSide && h <= maxSide {
+		return img
+	}
+	nw, nh := maxSide, maxSide
+	if w >= h {
+		nh = max(1, h*maxSide/w)
+	} else {
+		nw = max(1, w*maxSide/h)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	draw.BiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	return dst
 }
 
 func defaultOutputDir() string {

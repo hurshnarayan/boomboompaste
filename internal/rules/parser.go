@@ -68,6 +68,12 @@ var builtinPresets = []Preset{
 		Rule:        "512x512 <=200kb webp",
 		Description: "512x512 px, max 200 KB, WebP",
 	},
+	{
+		ID:          "a4-id",
+		Label:       "A4 ID Sheet",
+		Rule:        "1240x1754 <=300kb jpg",
+		Description: "A4 portrait sheet (1240x1754), max 300 KB, JPG",
+	},
 }
 
 var (
@@ -134,6 +140,9 @@ func expandPreset(input string, spec *RuleSpec) string {
 		"sign":       "signature",
 		"visa":       "us-passport",
 		"us":         "us-passport",
+		"a4":         "a4-id",
+		"aadhaar":    "a4-id",
+		"adhar":      "a4-id",
 	}
 	if canonical, ok := aliases[lower]; ok {
 		lower = canonical
@@ -158,6 +167,9 @@ func extractDimensions(input string, spec *RuleSpec) {
 	}
 	if m := reHeight.FindStringSubmatch(input); len(m) == 2 {
 		spec.Height, _ = strconv.Atoi(m[1])
+	}
+	if spec.Width == 0 && spec.Height == 0 && strings.Contains(strings.ToLower(input), "a4") {
+		spec.Width, spec.Height = 1240, 1754
 	}
 }
 

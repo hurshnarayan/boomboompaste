@@ -2,18 +2,55 @@ const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
 const pasteKey = isMac ? "⌘V" : "Ctrl+V";
 document.documentElement.classList.toggle("platform-mac", isMac);
 
+const DEFAULT_CROP = () => ({ x: 0, y: 0, w: 1, h: 1 });
+const isFullCrop = (c) => !c || (c.x <= 0.004 && c.y <= 0.004 && c.w >= 0.992 && c.h >= 0.992);
+
 const state = {
   presets: [],
   models: [],
   hasImage: false,
   hasResult: false,
+  sourceInfo: null,
+  lastResp: null,
   expanded: false,
+  studioMode: false,
+  studioTool: "single", // "single" | "stitch"
+  singleStage: "precrop", // "precrop" | "compare" | "postcrop"
   pinned: false,
   upscaleMode: "auto",
   fitMode: "cover",
+  soundEnabled: "on",
+  removeBG: "off",
+  loading: false,
+  waitingForInput: false,
   processing: false,
+  bulging: false,
+  bulgeTimer: null,
   splitPct: 50,
   ruleText: "200x230 20-50kb jpg",
+
+  // Single image crop & rotation
+  preCrop: DEFAULT_CROP(),
+  postCrop: DEFAULT_CROP(),
+  rotateDeg: 0,
+  cropAspect: 0,
+
+  // A4 Front + Back stitch state
+  stitch: {
+    front: null,
+    back: null,
+    frontCrop: DEFAULT_CROP(),
+    backCrop: DEFAULT_CROP(),
+    frontRotate: 0,
+    backRotate: 0,
+    editingSlot: null,
+    layout: "vertical",
+    cardScale: 0.78,
+    border: true,
+    removeBG: "card",
+    ruleText: "1240x1754 <=300kb jpg",
+    hasResult: false,
+  },
 };
 
 const el = {
@@ -21,10 +58,13 @@ const el = {
   peekThinking: document.getElementById("peekThinking"),
   peekIdlePill: document.getElementById("peekIdlePill"),
   peekThinkingLabel: document.getElementById("peekThinkingLabel"),
+  peekDone: document.getElementById("peekDone"),
+  peekDoneBadge: document.getElementById("peekDoneBadge"),
+  peekDoneTitle: document.getElementById("peekDoneTitle"),
+  peekDoneSub: document.getElementById("peekDoneSub"),
   dragBar: document.getElementById("dragBar"),
-  topStatusText: document.getElementById("topStatusText"),
-  statusDot: document.getElementById("statusDot"),
   btnPick: document.getElementById("btnPick"),
+  btnResetCompact: document.getElementById("btnResetCompact"),
   btnPin: document.getElementById("btnPin"),
   btnOptions: document.getElementById("btnOptions"),
   btnClose: document.getElementById("btnClose"),
@@ -32,8 +72,9 @@ const el = {
   idleView: document.getElementById("idleView"),
   heroSub: document.getElementById("heroSub"),
   idleRuleWrap: document.getElementById("idleRuleWrap"),
+  idleFeedback: document.getElementById("idleFeedback"),
+  idleFeedbackText: document.getElementById("idleFeedbackText"),
   ruleInputIdle: document.getElementById("ruleInputIdle"),
-  btnRunIdle: document.getElementById("btnRunIdle"),
 
   activeView: document.getElementById("activeView"),
   compareWrap: document.getElementById("compareWrap"),
@@ -46,12 +87,13 @@ const el = {
   tagBefore: document.getElementById("tagBefore"),
   tagAfter: document.getElementById("tagAfter"),
   sourceMeta: document.getElementById("sourceMeta"),
-  btnReplace: document.getElementById("btnReplace"),
-  btnPasteSwap: document.getElementById("btnPasteSwap"),
+  btnCropQuick: document.getElementById("btnCropQuick"),
   activeRuleWrap: document.getElementById("activeRuleWrap"),
   ruleInputActive: document.getElementById("ruleInputActive"),
   btnRunActive: document.getElementById("btnRunActive"),
   liveLine: document.getElementById("liveLine"),
+  compactThinkingDots: document.getElementById("compactThinkingDots"),
+  liveLineText: document.getElementById("liveLineText"),
 
   resultBlock: document.getElementById("resultBlock"),
   checksLine: document.getElementById("checksLine"),
@@ -67,36 +109,439 @@ const el = {
   modelSelect: document.getElementById("modelSelect"),
 
   btnPaste: document.getElementById("btnPaste"),
+  btnA4Quick: document.getElementById("btnA4Quick"),
   footerStatus: document.getElementById("footerStatus"),
   btnPresets: document.getElementById("btnPresets"),
   presetsToggleText: document.getElementById("presetsToggleText"),
+  btnExpandBottom: document.getElementById("btnExpandBottom"),
+
+  // Studio UI
+  studioBody: document.getElementById("studioBody"),
+  studioDragSidebar: document.getElementById("studioDragSidebar"),
+  studioDragHeader: document.getElementById("studioDragHeader"),
+  stitchDragHeader: document.getElementById("stitchDragHeader"),
+  btnStudioPin: document.getElementById("btnStudioPin"),
+  btnCollapse: document.getElementById("btnCollapse"),
+  btnStudioSound: document.getElementById("btnStudioSound"),
+  studioSoundIcon: document.getElementById("studioSoundIcon"),
+  btnStudioQuit: document.getElementById("btnStudioQuit"),
+  navSingle: document.getElementById("navSingle"),
+  navStitch: document.getElementById("navStitch"),
+  studioPresetList: document.getElementById("studioPresetList"),
+  paneSingle: document.getElementById("paneSingle"),
+  paneStitch: document.getElementById("paneStitch"),
+  studioSingleHeading: document.getElementById("studioSingleHeading"),
+
+  singleStageTabs: document.getElementById("singleStageTabs"),
+  cropToolbar: document.getElementById("cropToolbar"),
+  aspectChips: document.getElementById("aspectChips"),
+  btnRotateSingle: document.getElementById("btnRotateSingle"),
+  btnResetCrop: document.getElementById("btnResetCrop"),
+  btnResetSingle: document.getElementById("btnResetSingle"),
+  studioSingleEmpty: document.getElementById("studioSingleEmpty"),
+  btnStudioPick: document.getElementById("btnStudioPick"),
+  btnStudioPaste: document.getElementById("btnStudioPaste"),
+
+  singleCropStage: document.getElementById("singleCropStage"),
+  singleCropWrap: document.getElementById("singleCropWrap"),
+  singleCropImg: document.getElementById("singleCropImg"),
+  singleCropBox: document.getElementById("singleCropBox"),
+  singleCropBadge: document.getElementById("singleCropBadge"),
+
+  studioCompareStage: document.getElementById("studioCompareStage"),
+  studioCompareWrap: document.getElementById("studioCompareWrap"),
+  studioImgBefore: document.getElementById("studioImgBefore"),
+  studioCompareAfter: document.getElementById("studioCompareAfter"),
+  studioImgAfter: document.getElementById("studioImgAfter"),
+  studioCompareLine: document.getElementById("studioCompareLine"),
+
+  studioRuleWrap: document.getElementById("studioRuleWrap"),
+  ruleInputStudio: document.getElementById("ruleInputStudio"),
+  btnStudioRun: document.getElementById("btnStudioRun"),
+  studioResultActions: document.getElementById("studioResultActions"),
+  btnStudioCopy: document.getElementById("btnStudioCopy"),
+  btnStudioCopyLabel: document.getElementById("btnStudioCopyLabel"),
+  btnStudioSave: document.getElementById("btnStudioSave"),
+  btnStudioReveal: document.getElementById("btnStudioReveal"),
+  studioFeedback: document.getElementById("studioFeedback"),
+  studioThinkingDots: document.getElementById("studioThinkingDots"),
+  studioFeedbackText: document.getElementById("studioFeedbackText"),
+  studioChecksLine: document.getElementById("studioChecksLine"),
+
+  // Stitch A4 UI
+  stitchLayoutGroup: document.getElementById("stitchLayoutGroup"),
+  btnSwapSlots: document.getElementById("btnSwapSlots"),
+  btnClearStitch: document.getElementById("btnClearStitch"),
+  slotFrontCard: document.getElementById("slotFrontCard"),
+  slotBackCard: document.getElementById("slotBackCard"),
+  slotFrontDrop: document.getElementById("slotFrontDrop"),
+  slotBackDrop: document.getElementById("slotBackDrop"),
+  slotFrontPlaceholder: document.getElementById("slotFrontPlaceholder"),
+  slotBackPlaceholder: document.getElementById("slotBackPlaceholder"),
+  slotFrontImg: document.getElementById("slotFrontImg"),
+  slotBackImg: document.getElementById("slotBackImg"),
+  btnFrontPick: document.getElementById("btnFrontPick"),
+  btnFrontPaste: document.getElementById("btnFrontPaste"),
+  btnFrontRotate: document.getElementById("btnFrontRotate"),
+  btnFrontCrop: document.getElementById("btnFrontCrop"),
+  btnBackPick: document.getElementById("btnBackPick"),
+  btnBackPaste: document.getElementById("btnBackPaste"),
+  btnBackRotate: document.getElementById("btnBackRotate"),
+  btnBackCrop: document.getElementById("btnBackCrop"),
+  stitchScaleRange: document.getElementById("stitchScaleRange"),
+  stitchScaleVal: document.getElementById("stitchScaleVal"),
+  stitchBorderGroup: document.getElementById("stitchBorderGroup"),
+  stitchRemoveBGGroup: document.getElementById("stitchRemoveBGGroup"),
+
+  a4Paper: document.getElementById("a4Paper"),
+  a4PreviewFront: document.getElementById("a4PreviewFront"),
+  a4PreviewBack: document.getElementById("a4PreviewBack"),
+  a4EmptyNote: document.getElementById("a4EmptyNote"),
+  a4ResultImg: document.getElementById("a4ResultImg"),
+
+  slotCropOverlay: document.getElementById("slotCropOverlay"),
+  slotCropTitle: document.getElementById("slotCropTitle"),
+  btnSlotCropReset: document.getElementById("btnSlotCropReset"),
+  btnSlotCropDone: document.getElementById("btnSlotCropDone"),
+  slotCropWrap: document.getElementById("slotCropWrap"),
+  slotCropImg: document.getElementById("slotCropImg"),
+  slotCropBox: document.getElementById("slotCropBox"),
+
+  stitchRuleWrap: document.getElementById("stitchRuleWrap"),
+  ruleInputStitch: document.getElementById("ruleInputStitch"),
+  btnStitchRun: document.getElementById("btnStitchRun"),
+  stitchResultActions: document.getElementById("stitchResultActions"),
+  btnStitchCopy: document.getElementById("btnStitchCopy"),
+  btnStitchCopyLabel: document.getElementById("btnStitchCopyLabel"),
+  btnStitchSave: document.getElementById("btnStitchSave"),
+  btnStitchReveal: document.getElementById("btnStitchReveal"),
+  stitchFeedback: document.getElementById("stitchFeedback"),
+  stitchThinkingDots: document.getElementById("stitchThinkingDots"),
+  stitchFeedbackText: document.getElementById("stitchFeedbackText"),
+  stitchChecksLine: document.getElementById("stitchChecksLine"),
 };
 
-// Called by Go's native NotchController when cursor enters/leaves the top notch.
+// Soft warm water-droplet Web Audio synthesizer
+let audioCtx = null;
+function getAudioCtx() {
+  if (state.soundEnabled === "off") return null;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!audioCtx) audioCtx = new AC();
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+
+function playDroplet({ startHz, endHz, durationMs, delayMs = 0, peakGain = 0.075, cutoffHz = 980 }) {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + delayMs / 1000;
+    const dur = durationMs / 1000;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(startHz, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, endHz), t0 + dur * 0.88);
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(cutoffHz, t0);
+    filter.Q.setValueAtTime(0.65, t0);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  } catch (_) {}
+}
+
+function soundCue(kind) {
+  if (state.soundEnabled === "off") return;
+  switch (kind) {
+    case "hover":
+      playDroplet({ startHz: 250, endHz: 340, durationMs: 68, peakGain: 0.028, cutoffHz: 820 });
+      break;
+    case "drop":
+      playDroplet({ startHz: 290, endHz: 510, durationMs: 115, peakGain: 0.072, cutoffHz: 940 });
+      break;
+    case "start":
+      playDroplet({ startHz: 240, endHz: 390, durationMs: 110, peakGain: 0.055, cutoffHz: 860 });
+      break;
+    case "done":
+      playDroplet({ startHz: 320, endHz: 540, durationMs: 115, delayMs: 0, peakGain: 0.074, cutoffHz: 1020 });
+      playDroplet({ startHz: 430, endHz: 690, durationMs: 145, delayMs: 78, peakGain: 0.068, cutoffHz: 1080 });
+      break;
+    case "copy":
+      playDroplet({ startHz: 380, endHz: 620, durationMs: 105, peakGain: 0.065, cutoffHz: 980 });
+      break;
+    case "error":
+      playDroplet({ startHz: 220, endHz: 145, durationMs: 125, peakGain: 0.055, cutoffHz: 700 });
+      break;
+  }
+}
+
+// Reusable interactive normalized crop-box controller
+class CropController {
+  constructor(wrapEl, boxEl, imgEl, badgeEl, onChange) {
+    this.wrapEl = wrapEl;
+    this.boxEl = boxEl;
+    this.imgEl = imgEl;
+    this.badgeEl = badgeEl;
+    this.onChange = onChange;
+    this.rect = DEFAULT_CROP();
+    this.aspect = 0; // 0 = free
+    this.natW = 0;
+    this.natH = 0;
+    this.drag = null;
+    this.wire();
+  }
+
+  setRect(rect, natW, natH) {
+    this.rect = rect ? { ...rect } : DEFAULT_CROP();
+    if (natW) this.natW = natW;
+    if (natH) this.natH = natH;
+    this.render();
+  }
+
+  setAspect(aspect) {
+    this.aspect = aspect || 0;
+    if (this.aspect > 0 && this.natW > 0 && this.natH > 0) {
+      const imgAspect = this.natW / this.natH;
+      const targetNormRatio = this.aspect / imgAspect; // w_norm / h_norm
+      let nw = this.rect.w;
+      let nh = nw / targetNormRatio;
+      if (nh > 1) {
+        nh = 1;
+        nw = nh * targetNormRatio;
+      }
+      if (nw > 1) {
+        nw = 1;
+        nh = nw / targetNormRatio;
+      }
+      this.rect.x = Math.max(0, Math.min(1 - nw, this.rect.x));
+      this.rect.y = Math.max(0, Math.min(1 - nh, this.rect.y));
+      this.rect.w = nw;
+      this.rect.h = nh;
+      this.render();
+      this.onChange(this.rect);
+    }
+  }
+
+  render() {
+    const r = this.rect;
+    this.boxEl.style.left = (r.x * 100).toFixed(3) + "%";
+    this.boxEl.style.top = (r.y * 100).toFixed(3) + "%";
+    this.boxEl.style.width = (r.w * 100).toFixed(3) + "%";
+    this.boxEl.style.height = (r.h * 100).toFixed(3) + "%";
+    if (this.badgeEl && this.natW > 0 && this.natH > 0) {
+      const pw = Math.max(1, Math.round(r.w * this.natW));
+      const ph = Math.max(1, Math.round(r.h * this.natH));
+      this.badgeEl.textContent = `${pw}×${ph}`;
+    }
+  }
+
+  wire() {
+    this.boxEl.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const handle = e.target.dataset?.handle || "move";
+      const bounds = this.wrapEl.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      this.drag = {
+        mode: handle,
+        startX: e.clientX,
+        startY: e.clientY,
+        bounds,
+        orig: { ...this.rect },
+      };
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!this.drag) return;
+      const d = this.drag;
+      const dx = (e.clientX - d.startX) / d.bounds.width;
+      const dy = (e.clientY - d.startY) / d.bounds.height;
+      const o = d.orig;
+      const minSize = 0.06;
+      let next = { ...o };
+
+      if (d.mode === "move") {
+        next.x = Math.max(0, Math.min(1 - o.w, o.x + dx));
+        next.y = Math.max(0, Math.min(1 - o.h, o.y + dy));
+      } else {
+        let left = o.x;
+        let top = o.y;
+        let right = o.x + o.w;
+        let bottom = o.y + o.h;
+
+        if (d.mode.includes("w")) left = Math.max(0, Math.min(right - minSize, o.x + dx));
+        if (d.mode.includes("e")) right = Math.min(1, Math.max(left + minSize, o.x + o.w + dx));
+        if (d.mode.includes("n")) top = Math.max(0, Math.min(bottom - minSize, o.y + dy));
+        if (d.mode.includes("s")) bottom = Math.min(1, Math.max(top + minSize, o.y + o.h + dy));
+
+        let nw = right - left;
+        let nh = bottom - top;
+        if (this.aspect > 0 && d.bounds.height > 0) {
+          const pxRatio = d.bounds.width / d.bounds.height;
+          const normRatio = this.aspect / pxRatio;
+          nh = nw / normRatio;
+          if (top + nh > 1) {
+            nh = 1 - top;
+            nw = nh * normRatio;
+          }
+          if (left + nw > 1) {
+            nw = 1 - left;
+            nh = nw / normRatio;
+          }
+          if (d.mode.includes("w")) left = right - nw;
+          if (d.mode.includes("n")) top = bottom - nh;
+          left = Math.max(0, left);
+          top = Math.max(0, top);
+        }
+        next = { x: left, y: top, w: Math.max(minSize, nw), h: Math.max(minSize, nh) };
+      }
+
+      this.rect = next;
+      this.render();
+      this.onChange(this.rect);
+    });
+
+    window.addEventListener("mouseup", () => {
+      this.drag = null;
+    });
+  }
+}
+
+const singleCropCtrl = new CropController(
+  el.singleCropWrap,
+  el.singleCropBox,
+  el.singleCropImg,
+  el.singleCropBadge,
+  (r) => {
+    if (state.singleStage === "postcrop") {
+      state.postCrop = { ...r };
+    } else {
+      state.preCrop = { ...r };
+    }
+  }
+);
+
+const slotCropCtrl = new CropController(
+  el.slotCropWrap,
+  el.slotCropBox,
+  el.slotCropImg,
+  null,
+  (r) => {
+    if (state.stitch.editingSlot === "back") {
+      state.stitch.backCrop = { ...r };
+    } else if (state.stitch.editingSlot === "front") {
+      state.stitch.frontCrop = { ...r };
+    }
+  }
+);
+
+function syncPeekVisuals() {
+  const showThinking = state.processing && !state.expanded;
+  const showDone = !state.processing && state.bulging && !state.expanded;
+  const showIdle = !showThinking && !showDone;
+
+  el.notchCard.classList.toggle("processing", state.processing);
+  el.notchCard.classList.toggle("bulging", state.bulging && !state.processing);
+  el.peekIdlePill.classList.toggle("hidden", !showIdle);
+  el.peekThinking.classList.toggle("hidden", !showThinking);
+  el.peekDone.classList.toggle("hidden", !showDone);
+
+  if (window.bbpSetPeekSize) {
+    if (showDone) {
+      window.bbpSetPeekSize(304, 58);
+    } else if (showThinking) {
+      window.bbpSetPeekSize(276, 34);
+    } else {
+      window.bbpSetPeekSize(96, 22);
+    }
+  }
+}
+
+function clearDoneBulge() {
+  if (state.bulgeTimer) {
+    clearTimeout(state.bulgeTimer);
+    state.bulgeTimer = null;
+  }
+  if (state.bulging) {
+    state.bulging = false;
+    syncPeekVisuals();
+  }
+}
+
+function triggerDoneBulge(resp) {
+  clearDoneBulge();
+  if (state.expanded) return;
+
+  const r = resp.result;
+  el.peekDoneBadge.classList.toggle("warn", !resp.clipboardCopied);
+  el.peekDoneTitle.textContent = resp.clipboardCopied ? "Copied to clipboard" : "Done — ready to copy";
+  el.peekDoneSub.textContent = `${r.outputWidth}x${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}`;
+
+  state.bulging = true;
+  syncPeekVisuals();
+
+  state.bulgeTimer = setTimeout(() => {
+    state.bulgeTimer = null;
+    state.bulging = false;
+    syncPeekVisuals();
+  }, 2100);
+}
+
 window.__setNotchExpanded = function (open) {
-  state.expanded = !!open;
+  const next = !!open;
+  const changed = state.expanded !== next;
+  state.expanded = next;
   el.notchCard.classList.toggle("expanded", state.expanded);
   document.documentElement.classList.toggle("notch-open", state.expanded);
+  if (state.expanded) {
+    clearDoneBulge();
+    if (changed) soundCue("hover");
+  }
+  syncPeekVisuals();
+};
+
+function setPinned(next, syncNative = true) {
+  state.pinned = Boolean(next);
+  [el.btnPin, el.btnStudioPin].forEach((b) => {
+    if (!b) return;
+    b.classList.toggle("active", state.pinned);
+    b.classList.toggle("pinned", state.pinned);
+    b.title = state.pinned ? "Pinned open — click or press Esc to unpin" : "Pin open";
+  });
+  if (syncNative) {
+    window.bbpSetAlwaysOnTop(state.pinned);
+  }
+}
+
+window.__bbpDismiss = function (force) {
+  state.waitingForInput = false;
+  state.loading = false;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "SELECT") document.activeElement.blur();
+  window.bbpSetInteractionLock(false);
+  if (force && state.pinned) {
+    setPinned(false, true);
+  }
+  if (force || !state.pinned) {
+    window.bbpSetExpanded(false);
+  }
 };
 
 window.__bbpHoverOut = function () {
-  if (state.processing) return;
   const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "SELECT") {
-    document.activeElement.blur();
+  if (tag === "INPUT" || tag === "SELECT") document.activeElement.blur();
+  if (!state.waitingForInput && !state.loading && !state.studioMode) {
+    window.bbpSetInteractionLock(false);
   }
-  window.bbpSetInteractionLock(false);
 };
-
-function setProcessingVisual(busy, label) {
-  el.notchCard.classList.toggle("processing", busy);
-  el.statusDot.classList.toggle("busy", busy);
-  el.peekIdlePill.classList.toggle("hidden", busy);
-  el.peekThinking.classList.toggle("hidden", !busy);
-  if (label) {
-    el.peekThinkingLabel.textContent = label;
-  }
-}
 
 function formatBytes(bytes) {
   if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + " MB";
@@ -107,66 +552,360 @@ function syncRuleInputs(val) {
   state.ruleText = val;
   if (el.ruleInputIdle.value !== val) el.ruleInputIdle.value = val;
   if (el.ruleInputActive.value !== val) el.ruleInputActive.value = val;
+  if (el.ruleInputStudio.value !== val) el.ruleInputStudio.value = val;
+}
+
+function setFeedback(kind, msg) {
+  const invalid = kind === "err";
+  el.idleRuleWrap.classList.toggle("invalid", invalid);
+  el.activeRuleWrap.classList.toggle("invalid", invalid);
+  el.studioRuleWrap.classList.toggle("invalid", invalid);
+
+  el.liveLine.classList.remove("hint", "err");
+  el.studioFeedback.classList.remove("hint", "err");
+  if (kind === "hint" || kind === "err") {
+    el.liveLine.classList.add(kind);
+    el.studioFeedback.classList.add(kind);
+  }
+  el.liveLineText.textContent = msg;
+  el.liveLine.title = msg;
+  el.studioFeedbackText.textContent = msg;
+  el.studioFeedback.title = msg;
+
+  el.idleFeedback.classList.remove("hint", "err");
+  if (kind === "hint" || kind === "err") {
+    el.idleFeedback.classList.remove("hidden");
+    el.idleFeedback.classList.add(kind);
+    el.idleFeedbackText.textContent = msg;
+    el.idleFeedback.title = msg;
+  } else {
+    el.idleFeedback.classList.add("hidden");
+  }
 }
 
 async function validateRuleLive() {
+  const trimmed = state.ruleText.trim();
+  if (!trimmed) {
+    setFeedback("hint", "Example: 200x230 20-50kb jpg · or pick a preset");
+    syncCardDimensions();
+    return;
+  }
   const res = await window.bbpParseRule(state.ruleText);
   if (res.ok) {
-    el.idleRuleWrap.classList.remove("invalid");
-    el.activeRuleWrap.classList.remove("invalid");
-    el.footerStatus.classList.remove("err");
-    el.liveLine.classList.remove("err");
-    el.footerStatus.textContent = res.spec.summary;
-    el.liveLine.textContent = res.spec.summary;
+    setFeedback("ok", res.spec.summary);
   } else {
-    el.idleRuleWrap.classList.add("invalid");
-    el.activeRuleWrap.classList.add("invalid");
-    el.footerStatus.classList.add("err");
-    el.liveLine.classList.add("err");
-    el.footerStatus.textContent = res.error;
-    el.liveLine.textContent = res.error;
+    setFeedback("err", res.error);
+  }
+  syncCardDimensions();
+}
+
+async function validateStitchRuleLive() {
+  const txt = el.ruleInputStitch.value.trim();
+  state.stitch.ruleText = txt;
+  if (!txt) {
+    el.stitchRuleWrap.classList.remove("invalid");
+    el.stitchFeedback.classList.remove("err");
+    el.stitchFeedback.classList.add("hint");
+    el.stitchFeedbackText.textContent = "Default: A4 Portrait (1240x1754) <= 300 KB JPG";
+    return;
+  }
+  const res = await window.bbpParseRule(txt);
+  el.stitchRuleWrap.classList.toggle("invalid", !res.ok);
+  el.stitchFeedback.classList.remove("hint", "err");
+  if (res.ok) {
+    el.stitchFeedbackText.textContent = res.spec.summary;
+  } else {
+    el.stitchFeedback.classList.add("err");
+    el.stitchFeedbackText.textContent = res.error;
   }
 }
 
 function renderPresets() {
   el.presetRow.innerHTML = "";
-  const cur = state.ruleText.trim().toLowerCase();
+  el.studioPresetList.innerHTML = "";
+  const cur = (state.studioTool === "stitch" ? state.stitch.ruleText : state.ruleText).trim().toLowerCase();
+
   for (const p of state.presets) {
+    const isActive = cur === p.rule.toLowerCase();
+
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "preset-chip" + (cur === p.rule.toLowerCase() ? " active" : "");
+    btn.className = "preset-chip" + (isActive ? " active" : "");
     btn.textContent = p.label;
     btn.title = p.description;
-    btn.addEventListener("click", () => {
-      syncRuleInputs(p.rule);
-      validateRuleLive();
-      renderPresets();
-      if (state.hasImage) runProcess();
-    });
+    btn.addEventListener("click", () => applyPreset(p));
     el.presetRow.appendChild(btn);
+
+    const sBtn = document.createElement("button");
+    sBtn.type = "button";
+    sBtn.className = "sidebar-preset-btn" + (isActive ? " active" : "");
+    sBtn.textContent = p.label;
+    sBtn.title = p.description;
+    sBtn.addEventListener("click", () => applyPreset(p));
+    el.studioPresetList.appendChild(sBtn);
   }
 }
 
+function applyPreset(p) {
+  if (p.id === "a4-id") {
+    el.ruleInputStitch.value = p.rule;
+    state.stitch.ruleText = p.rule;
+    validateStitchRuleLive();
+    setStudioMode(true, "stitch");
+    renderPresets();
+    if (state.stitch.front && state.stitch.back) runStitchA4();
+    return;
+  }
+  syncRuleInputs(p.rule);
+  validateRuleLive();
+  renderPresets();
+  if (state.studioMode && state.studioTool === "stitch") {
+    setStudioTool("single");
+  }
+  if (state.hasImage) runProcess();
+}
+
 function syncCardDimensions() {
-  const w = 492;
-  let h = state.hasImage ? 256 : 172;
-  if (!el.presetsDrawer.classList.contains("hidden")) h += 36;
-  if (!el.optionsDrawer.classList.contains("hidden")) h += 42;
+  let w = 512;
+  let h = state.hasImage ? 264 : 186;
+  if (state.studioMode) {
+    w = 820;
+    h = 536;
+  } else {
+    if (!state.hasImage && !el.idleFeedback.classList.contains("hidden")) h += 30;
+    if (!el.presetsDrawer.classList.contains("hidden")) h += 42;
+    if (!el.optionsDrawer.classList.contains("hidden")) h += 76;
+  }
   document.documentElement.style.setProperty("--card-w", w + "px");
   document.documentElement.style.setProperty("--card-h", h + "px");
   window.bbpResize(w, h);
 }
 
 function updateInteractionLock() {
-  window.bbpSetInteractionLock(Boolean(state.processing));
+  const keepOpen = state.waitingForInput || state.loading || state.studioMode;
+  window.bbpSetInteractionLock(Boolean(keepOpen && !state.processing));
+}
+
+function setStudioTool(tool) {
+  state.studioTool = tool === "stitch" ? "stitch" : "single";
+  el.navSingle.classList.toggle("active", state.studioTool === "single");
+  el.navStitch.classList.toggle("active", state.studioTool === "stitch");
+  el.paneSingle.classList.toggle("hidden", state.studioTool !== "single");
+  el.paneStitch.classList.toggle("hidden", state.studioTool !== "stitch");
+  renderPresets();
+  if (state.studioTool === "single") {
+    renderStudioSingle();
+  } else {
+    renderStitchPreview();
+  }
+}
+
+function setStudioMode(open, tool) {
+  state.studioMode = !!open;
+  el.notchCard.classList.toggle("studio-mode", state.studioMode);
+  el.studioBody.classList.toggle("hidden", !state.studioMode);
+  if (state.studioMode) {
+    if (tool) state.studioTool = tool;
+    setStudioTool(state.studioTool);
+    window.bbpSetExpanded(true);
+  }
+  syncCardDimensions();
+  updateInteractionLock();
+}
+
+function setSingleStage(stage) {
+  if (stage === "compare" && !state.hasResult) stage = "precrop";
+  if (stage === "postcrop" && !state.hasResult) stage = "precrop";
+  state.singleStage = stage;
+
+  el.singleStageTabs.querySelectorAll(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.stage === stage);
+  });
+  renderStudioSingle();
+}
+
+function setRotatedPreviewImg(imgEl, url, deg, onReady) {
+  const norm = ((deg % 360) + 360) % 360;
+  imgEl.style.transform = "";
+  if (norm === 0) {
+    imgEl.onload = () => onReady && onReady();
+    imgEl.src = url;
+    return;
+  }
+  const srcImg = new Image();
+  srcImg.onload = () => {
+    const swap = norm === 90 || norm === 270;
+    const cw = swap ? srcImg.naturalHeight : srcImg.naturalWidth;
+    const ch = swap ? srcImg.naturalWidth : srcImg.naturalHeight;
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    ctx.translate(cw / 2, ch / 2);
+    ctx.rotate((norm * Math.PI) / 180);
+    ctx.drawImage(srcImg, -srcImg.naturalWidth / 2, -srcImg.naturalHeight / 2);
+    imgEl.onload = () => onReady && onReady();
+    imgEl.src = canvas.toDataURL("image/png");
+  };
+  srcImg.src = url;
+}
+
+function syncSoundButtons() {
+  const muted = state.soundEnabled === "off";
+  document.querySelectorAll(`.seg-group[data-group="soundEnabled"] .seg-btn`).forEach((b) => {
+    b.classList.toggle("active", b.dataset.val === state.soundEnabled);
+  });
+  if (el.studioSoundIcon) {
+    el.studioSoundIcon.textContent = muted ? "volume_off" : "volume_up";
+    el.btnStudioSound.title = muted ? "Muted — click to turn sound on" : "Sound on — click to mute";
+    el.btnStudioSound.classList.toggle("active", !muted);
+  }
+}
+
+function setThinkingIndicators(on) {
+  el.compactThinkingDots.classList.toggle("hidden", !on);
+  el.studioThinkingDots.classList.toggle("hidden", !on);
+  el.stitchThinkingDots.classList.toggle("hidden", !on);
+}
+
+function resetSingleToInitial() {
+  clearDoneBulge();
+  state.hasImage = false;
+  state.hasResult = false;
+  state.sourceInfo = null;
+  state.lastResp = null;
+  state.preCrop = DEFAULT_CROP();
+  state.postCrop = DEFAULT_CROP();
+  state.rotateDeg = 0;
+  state.waitingForInput = false;
+  state.singleStage = "precrop";
+
+  el.btnResetCompact.classList.add("hidden");
+  el.btnResetSingle.classList.add("hidden");
+  el.activeView.classList.add("hidden");
+  el.idleView.classList.remove("hidden");
+  el.resultBlock.classList.add("hidden");
+  el.studioResultActions.classList.add("hidden");
+  el.checksLine.innerHTML = "";
+  el.studioChecksLine.innerHTML = "";
+  el.imgBefore.removeAttribute("src");
+  el.imgAfter.removeAttribute("src");
+  el.singleCropImg.removeAttribute("src");
+  el.studioImgBefore.removeAttribute("src");
+  el.studioImgAfter.removeAttribute("src");
+
+  el.btnRunActive.textContent = "Fix";
+  el.btnStudioRun.textContent = "Fix";
+  el.footerStatus.textContent = "Ready";
+  validateRuleLive();
+  setSingleStage("precrop");
+  syncCardDimensions();
+  updateInteractionLock();
+}
+
+function resetStitchToInitial() {
+  clearDoneBulge();
+  state.stitch.front = null;
+  state.stitch.back = null;
+  state.stitch.frontCrop = DEFAULT_CROP();
+  state.stitch.backCrop = DEFAULT_CROP();
+  state.stitch.frontRotate = 0;
+  state.stitch.backRotate = 0;
+  state.stitch.editingSlot = null;
+  state.stitch.hasResult = false;
+  if (state.studioTool === "stitch") state.hasResult = false;
+
+  el.slotCropOverlay.classList.add("hidden");
+  el.slotFrontImg.removeAttribute("src");
+  el.slotFrontImg.classList.add("hidden");
+  el.slotFrontPlaceholder.classList.remove("hidden");
+  el.slotBackImg.removeAttribute("src");
+  el.slotBackImg.classList.add("hidden");
+  el.slotBackPlaceholder.classList.remove("hidden");
+  el.a4ResultImg.removeAttribute("src");
+  el.a4ResultImg.classList.add("hidden");
+  el.stitchResultActions.classList.add("hidden");
+  el.stitchChecksLine.innerHTML = "";
+  el.btnClearStitch.classList.add("hidden");
+  el.btnStitchRun.textContent = "Stitch A4";
+  validateStitchRuleLive();
+  renderStitchPreview();
+}
+
+function renderStudioSingle() {
+  const hasImg = state.hasImage && state.sourceInfo;
+  el.studioSingleEmpty.classList.toggle("hidden", hasImg);
+  el.studioSingleHeading.classList.toggle("hidden", hasImg);
+  el.singleStageTabs.classList.toggle("hidden", !hasImg);
+  el.btnResetSingle.classList.toggle("hidden", !hasImg);
+  el.cropToolbar.classList.toggle("hidden", !hasImg || state.singleStage === "compare");
+  el.btnStudioRun.disabled = !hasImg || state.processing;
+
+  el.singleStageTabs.querySelectorAll(".seg-btn").forEach((b) => {
+    const needResult = b.dataset.stage === "compare" || b.dataset.stage === "postcrop";
+    b.disabled = needResult && !state.hasResult;
+  });
+
+  if (!hasImg) {
+    el.singleCropStage.classList.add("hidden");
+    el.studioCompareStage.classList.add("hidden");
+    el.btnStudioRun.textContent = "Fix";
+    return;
+  }
+
+  if (state.singleStage === "compare" && state.hasResult && state.lastResp) {
+    el.singleCropStage.classList.add("hidden");
+    el.studioCompareStage.classList.remove("hidden");
+    el.studioImgBefore.src = state.lastResp.beforePreviewUrl || state.sourceInfo.previewUrl;
+    el.studioImgAfter.src = state.lastResp.outputPreviewUrl;
+    applySplit(state.splitPct);
+    el.btnStudioRun.textContent = "Fix";
+    return;
+  }
+
+  el.studioCompareStage.classList.add("hidden");
+  el.singleCropStage.classList.remove("hidden");
+
+  if (state.singleStage === "postcrop" && state.hasResult && state.lastResp) {
+    const r = state.lastResp.result;
+    el.singleCropImg.style.transform = "";
+    el.singleCropImg.src = state.lastResp.outputPreviewUrl;
+    el.singleCropImg.onload = () => {
+      singleCropCtrl.setRect(state.postCrop, r.outputWidth, r.outputHeight);
+    };
+    singleCropCtrl.setRect(state.postCrop, r.outputWidth, r.outputHeight);
+    el.btnStudioRun.textContent = "Apply Crop";
+    el.btnRotateSingle.classList.add("hidden");
+  } else {
+    const sw = (state.rotateDeg % 180 !== 0) ? state.sourceInfo.height : state.sourceInfo.width;
+    const sh = (state.rotateDeg % 180 !== 0) ? state.sourceInfo.width : state.sourceInfo.height;
+    setRotatedPreviewImg(el.singleCropImg, state.sourceInfo.previewUrl, state.rotateDeg, () => {
+      singleCropCtrl.setRect(state.preCrop, sw, sh);
+    });
+    singleCropCtrl.setRect(state.preCrop, sw, sh);
+    el.btnStudioRun.textContent = "Fix";
+    el.btnRotateSingle.classList.remove("hidden");
+  }
 }
 
 function showSource(info) {
   state.hasImage = true;
   state.hasResult = false;
+  state.sourceInfo = info;
+  state.lastResp = null;
+  state.preCrop = DEFAULT_CROP();
+  state.postCrop = DEFAULT_CROP();
+  state.rotateDeg = 0;
+  state.waitingForInput = true;
+  clearDoneBulge();
+
   el.idleView.classList.add("hidden");
   el.activeView.classList.remove("hidden");
+  el.btnResetCompact.classList.remove("hidden");
+  el.btnResetSingle.classList.remove("hidden");
   el.resultBlock.classList.add("hidden");
+  el.studioResultActions.classList.add("hidden");
+  el.studioChecksLine.innerHTML = "";
 
   el.imgBefore.src = info.previewUrl;
   el.imgAfter.removeAttribute("src");
@@ -177,8 +916,10 @@ function showSource(info) {
 
   el.sourceMeta.textContent = `${info.fileName} (${info.width}x${info.height}, ${formatBytes(info.bytes)})`;
   el.footerStatus.textContent = "Ready — click Fix";
-  el.topStatusText.textContent = "Ready";
+  soundCue("drop");
+  setSingleStage("precrop");
   syncCardDimensions();
+  updateInteractionLock();
   window.bbpSetExpanded(true);
 }
 
@@ -187,11 +928,26 @@ function applySplit(pct) {
   state.splitPct = clamped;
   el.compareAfter.style.clipPath = `inset(0 0 0 ${clamped}%)`;
   el.compareLine.style.left = `${clamped}%`;
+  el.studioCompareAfter.style.clipPath = `inset(0 0 0 ${clamped}%)`;
+  el.studioCompareLine.style.left = `${clamped}%`;
+}
+
+function renderChecksInto(container, checks) {
+  container.innerHTML = "";
+  for (const c of checks) {
+    const span = document.createElement("span");
+    span.className = "check-item " + (c.passed ? "pass" : "fail");
+    span.textContent = c.label;
+    span.title = c.detail;
+    container.appendChild(span);
+  }
 }
 
 function showResult(resp) {
   const r = resp.result;
   state.hasResult = true;
+  state.lastResp = resp;
+  state.postCrop = DEFAULT_CROP();
 
   if (resp.beforePreviewUrl) el.imgBefore.src = resp.beforePreviewUrl;
   el.compareAfter.classList.remove("hidden");
@@ -201,54 +957,103 @@ function showResult(resp) {
   el.tagAfter.classList.remove("hidden");
   applySplit(50);
 
-  el.checksLine.innerHTML = "";
-  for (const c of r.checks) {
-    const span = document.createElement("span");
-    span.className = "check-item " + (c.passed ? "pass" : "fail");
-    span.textContent = c.label;
-    span.title = c.detail;
-    el.checksLine.appendChild(span);
-  }
+  renderChecksInto(el.checksLine, r.checks);
+  renderChecksInto(el.studioChecksLine, r.checks);
 
   const modeNote = r.upscaled ? `Upscayl GPU (${r.upscaleNote})` : r.upscaleNote;
   el.engineLine.textContent = `${modeNote} / ${r.elapsedMs} ms`;
   el.resultBlock.classList.remove("hidden");
+  el.studioResultActions.classList.remove("hidden");
 
-  if (resp.clipboardCopied) {
-    el.btnCopy.classList.remove("primary");
-    el.btnCopy.classList.add("copied");
-    el.btnCopyLabel.textContent = "Copied";
+  const copied = resp.clipboardCopied;
+  [
+    [el.btnCopy, el.btnCopyLabel],
+    [el.btnStudioCopy, el.btnStudioCopyLabel],
+  ].forEach(([btn, lbl]) => {
+    btn.classList.toggle("primary", !copied);
+    btn.classList.toggle("copied", copied);
+    lbl.textContent = copied ? "Copied" : "Copy";
+  });
+
+  if (copied) {
     el.footerStatus.textContent = `Copied to clipboard — press ${pasteKey} anywhere`;
-    el.topStatusText.textContent = "Copied";
+    setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · Copied`);
   } else {
-    el.btnCopy.classList.remove("copied");
-    el.btnCopy.classList.add("primary");
-    el.btnCopyLabel.textContent = "Copy";
     el.footerStatus.textContent = resp.clipboardError || "Done";
-    el.topStatusText.textContent = "Done";
   }
+
+  if (state.studioMode && state.studioTool === "single") {
+    setSingleStage("compare");
+  }
+  renderStudioSingle();
   syncCardDimensions();
+  soundCue("done");
+  triggerDoneBulge(resp);
+}
+
+async function runPostCrop() {
+  if (!state.hasResult || state.processing) return;
+  clearDoneBulge();
+  state.processing = true;
+  setThinkingIndicators(true);
+  el.btnStudioRun.disabled = true;
+  el.btnStudioRun.textContent = "Applying";
+  el.peekThinkingLabel.textContent = "Thinking";
+  syncPeekVisuals();
+  soundCue("start");
+  try {
+    const resp = await window.bbpPostCrop({
+      crop: state.postCrop,
+      ruleText: state.ruleText,
+    });
+    state.processing = false;
+    showResult(resp);
+  } catch (err) {
+    state.processing = false;
+    soundCue("error");
+    setFeedback("err", err?.message ? err.message : String(err));
+  } finally {
+    setThinkingIndicators(false);
+    state.processing = false;
+    el.btnStudioRun.disabled = !state.hasImage;
+    el.btnStudioRun.textContent = state.singleStage === "postcrop" ? "Apply Crop" : "Fix";
+    updateInteractionLock();
+    syncPeekVisuals();
+  }
 }
 
 async function runProcess() {
   if (state.processing) return;
+  if (state.studioMode && state.studioTool === "single" && state.singleStage === "postcrop") {
+    return runPostCrop();
+  }
   if (!state.hasImage) {
-    el.footerStatus.textContent = `Drop or paste (${pasteKey}) an image first.`;
+    setFeedback("hint", `Drop or paste (${pasteKey}) an image first`);
+    el.footerStatus.textContent = "Waiting for image";
+    syncCardDimensions();
+    soundCue("error");
     return;
   }
 
+  clearDoneBulge();
+  state.waitingForInput = false;
   state.processing = true;
   updateInteractionLock();
-  setProcessingVisual(true, "Fixing...");
-  el.btnRunIdle.disabled = true;
+  setThinkingIndicators(true);
+  el.peekThinkingLabel.textContent = "Thinking";
+  syncPeekVisuals();
+  soundCue("start");
+
   el.btnRunActive.disabled = true;
-  el.btnRunActive.textContent = "Fixing...";
-  el.topStatusText.textContent = "Upscayl GPU...";
-  el.footerStatus.textContent = "Processing locally...";
+  el.btnStudioRun.disabled = true;
+  el.btnRunActive.textContent = "Fixing";
+  el.btnStudioRun.textContent = "Fixing";
+  el.footerStatus.textContent = "Thinking...";
 
   setProgress(0);
   el.compareProgress.classList.remove("hidden");
   try {
+    const preCrop = isFullCrop(state.preCrop) ? null : state.preCrop;
     const resp = await new Promise((resolve, reject) => {
       window.__bbpProcessDone = resolve;
       window.__bbpProcessFailed = (msg) => reject(new Error(msg));
@@ -260,40 +1065,232 @@ async function runProcess() {
           fitMode: state.fitMode,
           focusX: 0.5,
           focusY: 0.36,
+          preCrop,
+          rotateDeg: state.rotateDeg,
+          removeBg: state.removeBG,
         })
         .catch(reject);
     });
     setProgress(100);
+    state.processing = false;
     showResult(resp);
   } catch (err) {
-    el.topStatusText.textContent = "Local GPU";
-    el.footerStatus.textContent = err && err.message ? err.message : String(err);
+    state.processing = false;
+    soundCue("error");
+    const msg = err && err.message ? err.message : String(err);
+    setFeedback("err", msg);
+    el.footerStatus.textContent = "Check rule";
+    syncCardDimensions();
   } finally {
     window.__bbpProcessDone = null;
     window.__bbpProcessFailed = null;
     el.compareProgress.classList.add("hidden");
+    setThinkingIndicators(false);
     state.processing = false;
-    setProcessingVisual(false, "Fixing");
-    el.btnRunIdle.disabled = false;
     el.btnRunActive.disabled = false;
+    el.btnStudioRun.disabled = !state.hasImage;
     el.btnRunActive.textContent = "Fix";
+    el.btnStudioRun.textContent = state.singleStage === "postcrop" ? "Apply Crop" : "Fix";
     updateInteractionLock();
+    syncPeekVisuals();
+  }
+}
+
+// ============================================================
+// A4 Front + Back Stitch Logic
+// ============================================================
+function updateSlotUI(slot, info) {
+  if (slot === "back") {
+    state.stitch.back = info;
+    state.stitch.backCrop = DEFAULT_CROP();
+    state.stitch.backRotate = 0;
+    el.slotBackImg.src = info.previewUrl;
+    el.slotBackImg.classList.remove("hidden");
+    el.slotBackPlaceholder.classList.add("hidden");
+  } else {
+    state.stitch.front = info;
+    state.stitch.frontCrop = DEFAULT_CROP();
+    state.stitch.frontRotate = 0;
+    el.slotFrontImg.src = info.previewUrl;
+    el.slotFrontImg.classList.remove("hidden");
+    el.slotFrontPlaceholder.classList.add("hidden");
+  }
+  state.stitch.hasResult = false;
+  el.a4ResultImg.classList.add("hidden");
+  el.stitchResultActions.classList.add("hidden");
+  renderStitchPreview();
+  soundCue("drop");
+}
+
+function renderStitchPreview() {
+  const f = state.stitch.front;
+  const b = state.stitch.back;
+  el.btnClearStitch.classList.toggle("hidden", !f && !b && !state.stitch.hasResult);
+  el.btnSwapSlots.disabled = !f && !b;
+  el.btnFrontRotate.disabled = !f;
+  el.btnFrontCrop.disabled = !f;
+  el.btnBackRotate.disabled = !b;
+  el.btnBackCrop.disabled = !b;
+  el.a4EmptyNote.classList.toggle("hidden", Boolean(f || b));
+  el.a4Paper.classList.toggle("horizontal", state.stitch.layout === "horizontal");
+
+  const scalePct = Math.round(state.stitch.cardScale * 100);
+  if (f) {
+    setRotatedPreviewImg(el.a4PreviewFront, f.previewUrl, state.stitch.frontRotate);
+    el.a4PreviewFront.classList.remove("hidden");
+    el.a4PreviewFront.classList.toggle("bordered", state.stitch.border);
+    el.a4PreviewFront.style.maxWidth = state.stitch.layout === "horizontal" ? "47%" : `${scalePct}%`;
+  } else {
+    el.a4PreviewFront.classList.add("hidden");
+  }
+  if (b) {
+    setRotatedPreviewImg(el.a4PreviewBack, b.previewUrl, state.stitch.backRotate);
+    el.a4PreviewBack.classList.remove("hidden");
+    el.a4PreviewBack.classList.toggle("bordered", state.stitch.border);
+    el.a4PreviewBack.style.maxWidth = state.stitch.layout === "horizontal" ? "47%" : `${scalePct}%`;
+  } else {
+    el.a4PreviewBack.classList.add("hidden");
+  }
+}
+
+function openSlotCrop(slot) {
+  const info = slot === "back" ? state.stitch.back : state.stitch.front;
+  if (!info) return;
+  state.stitch.editingSlot = slot;
+  const rect = slot === "back" ? state.stitch.backCrop : state.stitch.frontCrop;
+  const rot = slot === "back" ? state.stitch.backRotate : state.stitch.frontRotate;
+  const sw = (rot % 180 !== 0) ? info.height : info.width;
+  const sh = (rot % 180 !== 0) ? info.width : info.height;
+  el.slotCropTitle.textContent = slot === "back" ? "Crop Back Side" : "Crop Front Side";
+  setRotatedPreviewImg(el.slotCropImg, info.previewUrl, rot, () => {
+    slotCropCtrl.setRect(rect, sw, sh);
+  });
+  slotCropCtrl.setRect(rect, sw, sh);
+  el.slotCropOverlay.classList.remove("hidden");
+}
+
+function loadFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function loadSlotFile(slot, file) {
+  if (!file) return;
+  try {
+    state.loading = true;
+    updateInteractionLock();
+    const dataURL = await loadFileAsDataURL(file);
+    const info = await window.bbpSetSlotDataURL(slot, file.name || `${slot}.png`, dataURL);
+    state.loading = false;
+    updateSlotUI(slot, info);
+  } catch (err) {
+    state.loading = false;
+    el.stitchFeedback.classList.add("err");
+    el.stitchFeedbackText.textContent = String(err);
+    soundCue("error");
+  } finally {
+    updateInteractionLock();
+  }
+}
+
+async function runStitchA4() {
+  if (state.processing) return;
+  if (!state.stitch.front || !state.stitch.back) {
+    el.stitchFeedback.classList.remove("err");
+    el.stitchFeedback.classList.add("hint");
+    el.stitchFeedbackText.textContent = "Drop or pick both Front and Back images first";
+    soundCue("error");
+    return;
+  }
+
+  clearDoneBulge();
+  state.processing = true;
+  setThinkingIndicators(true);
+  el.peekThinkingLabel.textContent = "Thinking";
+  syncPeekVisuals();
+  soundCue("start");
+  el.btnStitchRun.disabled = true;
+  el.btnStitchRun.textContent = "Stitching";
+
+  try {
+    const fCrop = isFullCrop(state.stitch.frontCrop) ? null : state.stitch.frontCrop;
+    const bCrop = isFullCrop(state.stitch.backCrop) ? null : state.stitch.backCrop;
+    const resp = await new Promise((resolve, reject) => {
+      window.__bbpProcessDone = resolve;
+      window.__bbpProcessFailed = (msg) => reject(new Error(msg));
+      window
+        .bbpStartStitchA4({
+          frontCrop: fCrop,
+          backCrop: bCrop,
+          frontRotate: state.stitch.frontRotate,
+          backRotate: state.stitch.backRotate,
+          layout: state.stitch.layout,
+          ruleText: state.stitch.ruleText,
+          modelId: el.modelSelect.value,
+          upscaleMode: state.upscaleMode,
+          cardScale: state.stitch.cardScale,
+          border: state.stitch.border,
+          removeBg: state.stitch.removeBG,
+        })
+        .catch(reject);
+    });
+    state.processing = false;
+    state.stitch.hasResult = true;
+    state.lastResp = resp;
+    el.a4ResultImg.src = resp.outputPreviewUrl;
+    el.a4ResultImg.classList.remove("hidden");
+    el.stitchResultActions.classList.remove("hidden");
+    renderChecksInto(el.stitchChecksLine, resp.result.checks);
+
+    const copied = resp.clipboardCopied;
+    el.btnStitchCopy.classList.toggle("primary", !copied);
+    el.btnStitchCopy.classList.toggle("copied", copied);
+    el.btnStitchCopyLabel.textContent = copied ? "Copied" : "Copy";
+    el.stitchFeedback.classList.remove("hint", "err");
+    el.stitchFeedbackText.textContent = copied
+      ? `Stitched A4 (${resp.result.outputWidth}×${resp.result.outputHeight}) · Copied — press ${pasteKey}`
+      : resp.clipboardError || "Stitched A4 ready";
+
+    soundCue("done");
+    triggerDoneBulge(resp);
+  } catch (err) {
+    state.processing = false;
+    soundCue("error");
+    el.stitchFeedback.classList.add("err");
+    el.stitchFeedbackText.textContent = err?.message ? err.message : String(err);
+  } finally {
+    window.__bbpProcessDone = null;
+    window.__bbpProcessFailed = null;
+    setThinkingIndicators(false);
+    state.processing = false;
+    el.btnStitchRun.disabled = false;
+    el.btnStitchRun.textContent = "Stitch A4";
+    updateInteractionLock();
+    syncPeekVisuals();
   }
 }
 
 async function loadImageFile(file) {
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      el.footerStatus.textContent = "Loading...";
-      const info = await window.bbpSetSourceDataURL(file.name || "pasted.png", reader.result);
-      showSource(info);
-    } catch (err) {
-      el.footerStatus.textContent = String(err);
-    }
-  };
-  reader.readAsDataURL(file);
+  state.loading = true;
+  updateInteractionLock();
+  try {
+    el.footerStatus.textContent = "Loading...";
+    const dataURL = await loadFileAsDataURL(file);
+    const info = await window.bbpSetSourceDataURL(file.name || "pasted.png", dataURL);
+    state.loading = false;
+    showSource(info);
+  } catch (err) {
+    state.loading = false;
+    updateInteractionLock();
+    setFeedback("err", String(err));
+    syncCardDimensions();
+    soundCue("error");
+  }
 }
 
 function setProgress(pct) {
@@ -303,10 +1300,8 @@ function setProgress(pct) {
 window.__bbpProgress = (pct) => {
   if (!state.processing) return;
   setProgress(pct);
-  el.btnRunActive.textContent = pct + "%";
-  el.topStatusText.textContent = `Upscayl ${pct}%`;
-  el.peekThinkingLabel.textContent = `Fixing ${pct}%`;
-  el.footerStatus.textContent = pct < 100 ? "Upscayl is rebuilding detail..." : "Resizing and compressing...";
+  el.peekThinkingLabel.textContent = `Thinking · ${pct}%`;
+  el.footerStatus.textContent = pct < 100 ? `Upscayl rebuilding detail · ${pct}%` : "Finalizing output...";
 };
 
 async function handlePaste() {
@@ -319,51 +1314,186 @@ async function handlePaste() {
   }
 }
 
+async function handleCopyAgain(btn, lbl) {
+  try {
+    await window.bbpCopyAgain();
+    btn.classList.remove("primary");
+    btn.classList.add("copied");
+    lbl.textContent = "Copied";
+    el.footerStatus.textContent = `Copied to clipboard — press ${pasteKey} anywhere`;
+    soundCue("copy");
+  } catch (err) {
+    el.footerStatus.textContent = String(err);
+    soundCue("error");
+  }
+}
+
+async function handleSaveAs() {
+  try {
+    const saved = await window.bbpSaveAs();
+    el.footerStatus.textContent = "Saved to " + saved;
+    soundCue("copy");
+  } catch (_) {
+  } finally {
+    updateInteractionLock();
+  }
+}
+
+function wireSlotEvents(slot, cardEl, dropEl, pickBtn, pasteBtn, rotBtn, cropBtn) {
+  const pickSlot = async () => {
+    try {
+      const info = await window.bbpPickSlotFile(slot);
+      updateSlotUI(slot, info);
+    } catch (_) {
+    } finally {
+      updateInteractionLock();
+    }
+  };
+  pickBtn.addEventListener("click", pickSlot);
+  dropEl.addEventListener("click", pickSlot);
+  pasteBtn.addEventListener("click", async () => {
+    try {
+      const info = await window.bbpPasteSlotClipboard(slot);
+      updateSlotUI(slot, info);
+    } catch (_) {
+      soundCue("error");
+    }
+  });
+  rotBtn.addEventListener("click", () => {
+    if (slot === "back") {
+      state.stitch.backRotate = (state.stitch.backRotate + 90) % 360;
+    } else {
+      state.stitch.frontRotate = (state.stitch.frontRotate + 90) % 360;
+    }
+    renderStitchPreview();
+  });
+  cropBtn.addEventListener("click", () => openSlotCrop(slot));
+
+  ["dragenter", "dragover"].forEach((ev) => {
+    cardEl.addEventListener(ev, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      cardEl.classList.add("drag-over");
+    });
+  });
+  cardEl.addEventListener("dragleave", (e) => {
+    e.preventDefault();
+    cardEl.classList.remove("drag-over");
+  });
+  cardEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cardEl.classList.remove("drag-over");
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length >= 2) {
+      loadSlotFile("front", files[0]);
+      loadSlotFile("back", files[1]);
+    } else if (files[0]) {
+      loadSlotFile(slot, files[0]);
+    }
+  });
+}
+
 function wireEvents() {
-  el.dragBar.addEventListener("mousedown", (e) => {
-    if (e.target.closest("button")) return;
-    window.bbpWindowDrag();
+  [el.dragBar, el.studioDragSidebar, el.studioDragHeader, el.stitchDragHeader].forEach((bar) => {
+    bar.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button, input, select")) {
+        e.stopPropagation();
+        return;
+      }
+      if (!isMac) window.bbpWindowDrag();
+    });
   });
 
-  el.btnPin.addEventListener("click", () => {
-    state.pinned = !state.pinned;
-    el.btnPin.classList.toggle("active", state.pinned);
-    window.bbpSetAlwaysOnTop(state.pinned);
+  const togglePin = (e) => {
+    e.stopPropagation();
+    setPinned(!state.pinned, true);
+  };
+  el.btnPin.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.btnPin.addEventListener("click", togglePin);
+  el.btnStudioPin.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.btnStudioPin.addEventListener("click", togglePin);
+
+  const quitApp = (e) => {
+    e.stopPropagation();
+    window.bbpWindowClose();
+  };
+  el.btnClose.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.btnClose.addEventListener("click", quitApp);
+  el.btnStudioQuit.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.btnStudioQuit.addEventListener("click", quitApp);
+
+  el.btnExpandBottom.addEventListener("click", () => setStudioMode(true, "single"));
+  el.btnCropQuick.addEventListener("click", () => setStudioMode(true, "single"));
+  el.btnA4Quick.addEventListener("click", () => setStudioMode(true, "stitch"));
+  el.btnCollapse.addEventListener("click", () => setStudioMode(false));
+
+  el.btnResetCompact.addEventListener("click", resetSingleToInitial);
+  el.btnResetSingle.addEventListener("click", resetSingleToInitial);
+  el.btnClearStitch.addEventListener("click", resetStitchToInitial);
+
+  el.btnStudioSound.addEventListener("click", () => {
+    state.soundEnabled = state.soundEnabled === "off" ? "on" : "off";
+    syncSoundButtons();
+    if (state.soundEnabled === "on") soundCue("copy");
   });
-  el.btnClose.addEventListener("click", () => window.bbpWindowClose());
+
+  el.navSingle.addEventListener("click", () => setStudioTool("single"));
+  el.navStitch.addEventListener("click", () => setStudioTool("stitch"));
 
   el.btnOptions.addEventListener("click", () => {
-    el.optionsDrawer.classList.toggle("hidden");
-    el.btnOptions.classList.toggle("active", !el.optionsDrawer.classList.contains("hidden"));
+    const show = el.optionsDrawer.classList.contains("hidden");
+    el.optionsDrawer.classList.toggle("hidden", !show);
+    el.btnOptions.classList.toggle("active", show);
+    if (show && !el.presetsDrawer.classList.contains("hidden")) {
+      el.presetsDrawer.classList.add("hidden");
+      el.presetsToggleText.textContent = "Presets +";
+    }
     syncCardDimensions();
-    updateInteractionLock();
   });
 
   el.btnPresets.addEventListener("click", () => {
-    const hidden = el.presetsDrawer.classList.toggle("hidden");
-    el.presetsToggleText.textContent = hidden ? "Presets +" : "Presets -";
+    const show = el.presetsDrawer.classList.contains("hidden");
+    el.presetsDrawer.classList.toggle("hidden", !show);
+    el.presetsToggleText.textContent = show ? "Presets -" : "Presets +";
+    if (show && !el.optionsDrawer.classList.contains("hidden")) {
+      el.optionsDrawer.classList.add("hidden");
+      el.btnOptions.classList.remove("active");
+    }
     syncCardDimensions();
-    updateInteractionLock();
   });
 
   const openPicker = async () => {
     try {
       const info = await window.bbpPickFile();
       showSource(info);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      updateInteractionLock();
+    }
   };
   el.btnPick.addEventListener("click", openPicker);
-  el.btnReplace.addEventListener("click", openPicker);
+  el.btnStudioPick.addEventListener("click", openPicker);
 
   const pasteAction = async () => {
+    if (state.studioMode && state.studioTool === "stitch") {
+      const slot = state.stitch.front ? "back" : "front";
+      try {
+        const info = await window.bbpPasteSlotClipboard(slot);
+        updateSlotUI(slot, info);
+        return;
+      } catch (_) {}
+    }
     const ok = await handlePaste();
     if (!ok) {
-      el.footerStatus.textContent = "No image found in clipboard.";
+      setFeedback("hint", "No image found in clipboard");
+      syncCardDimensions();
+      soundCue("error");
     }
   };
   window.__bbpHotkeyPaste = pasteAction;
   el.btnPaste.addEventListener("click", pasteAction);
-  el.btnPasteSwap.addEventListener("click", pasteAction);
+  el.btnStudioPaste.addEventListener("click", pasteAction);
 
   ["dragenter", "dragover"].forEach((ev) => {
     document.addEventListener(ev, (e) => {
@@ -379,8 +1509,27 @@ function wireEvents() {
     });
   });
   document.addEventListener("drop", (e) => {
-    const file = e.dataTransfer?.files?.[0];
-    if (file) loadImageFile(file);
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length >= 2) {
+      setStudioMode(true, "stitch");
+      loadSlotFile("front", files[0]);
+      loadSlotFile("back", files[1]);
+      return;
+    }
+    if (files[0]) {
+      if (state.studioMode && state.studioTool === "stitch") {
+        loadSlotFile(state.stitch.front ? "back" : "front", files[0]);
+      } else {
+        loadImageFile(files[0]);
+      }
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.expanded) {
+      e.preventDefault();
+      window.__bbpDismiss(true);
+    }
   });
 
   document.addEventListener("paste", async (e) => {
@@ -388,20 +1537,23 @@ function wireEvents() {
     for (const item of items) {
       if (item.type && item.type.startsWith("image/")) {
         e.preventDefault();
-        loadImageFile(item.getAsFile());
+        const file = item.getAsFile();
+        if (state.studioMode && state.studioTool === "stitch") {
+          loadSlotFile(state.stitch.front ? "back" : "front", file);
+        } else {
+          loadImageFile(file);
+        }
         return;
       }
     }
     const hasText = Array.from(items).some((it) => it.type === "text/plain");
     if (!e.target.closest("input") || !hasText) {
-      const ok = await handlePaste();
-      if (ok) e.preventDefault();
+      await pasteAction();
+      e.preventDefault();
     }
   });
 
-  [el.ruleInputIdle, el.ruleInputActive].forEach((inp) => {
-    inp.addEventListener("focus", updateInteractionLock);
-    inp.addEventListener("blur", updateInteractionLock);
+  [el.ruleInputIdle, el.ruleInputActive, el.ruleInputStudio].forEach((inp) => {
     inp.addEventListener("input", () => {
       syncRuleInputs(inp.value);
       validateRuleLive();
@@ -411,68 +1563,174 @@ function wireEvents() {
       if (e.key === "Enter") {
         e.preventDefault();
         inp.blur();
-        runProcess();
+        if (state.hasImage) {
+          runProcess();
+        } else {
+          setFeedback("hint", `Drop or paste (${pasteKey}) an image first`);
+          syncCardDimensions();
+        }
       }
     });
   });
 
-  el.modelSelect.addEventListener("focus", updateInteractionLock);
-  el.modelSelect.addEventListener("blur", updateInteractionLock);
+  el.ruleInputStitch.addEventListener("input", () => {
+    validateStitchRuleLive();
+    renderPresets();
+  });
+  el.ruleInputStitch.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      el.ruleInputStitch.blur();
+      runStitchA4();
+    }
+  });
 
-  el.btnRunIdle.addEventListener("click", runProcess);
   el.btnRunActive.addEventListener("click", runProcess);
+  el.btnStudioRun.addEventListener("click", runProcess);
+  el.btnStitchRun.addEventListener("click", runStitchA4);
 
-  document.querySelectorAll(".seg-group").forEach((grp) => {
+  // Studio single stage tabs & crop toolbar
+  el.singleStageTabs.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setSingleStage(btn.dataset.stage));
+  });
+  el.aspectChips.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el.aspectChips.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.cropAspect = parseFloat(btn.dataset.aspect || "0");
+      singleCropCtrl.setAspect(state.cropAspect);
+    });
+  });
+  el.btnRotateSingle.addEventListener("click", () => {
+    if (!state.hasImage) return;
+    state.rotateDeg = (state.rotateDeg + 90) % 360;
+    state.preCrop = DEFAULT_CROP();
+    renderStudioSingle();
+  });
+  el.btnResetCrop.addEventListener("click", () => {
+    if (state.singleStage === "postcrop") {
+      state.postCrop = DEFAULT_CROP();
+    } else {
+      state.preCrop = DEFAULT_CROP();
+      state.rotateDeg = 0;
+    }
+    renderStudioSingle();
+  });
+
+  // Generic segmented controls (sync sound toggle between compact & studio)
+  document.querySelectorAll(".seg-group[data-group]").forEach((grp) => {
     const key = grp.dataset.group;
     grp.querySelectorAll(".seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        grp.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state[key] = btn.dataset.val;
+        const val = btn.dataset.val;
+        state[key] = val;
+        document.querySelectorAll(`.seg-group[data-group="${key}"] .seg-btn`).forEach((b) => {
+          b.classList.toggle("active", b.dataset.val === val);
+        });
+        if (key === "soundEnabled") {
+          syncSoundButtons();
+          if (val === "on") soundCue("copy");
+        }
       });
     });
   });
 
-  let draggingSplit = false;
-  const updateSplitFromEvent = (clientX) => {
-    const rect = el.compareWrap.getBoundingClientRect();
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    applySplit(pct);
+  // Split compare sliders (compact + studio)
+  let draggingSplit = null;
+  const updateSplit = (wrapEl, clientX) => {
+    const rect = wrapEl.getBoundingClientRect();
+    applySplit(((clientX - rect.left) / rect.width) * 100);
   };
   el.compareWrap.addEventListener("mousedown", (e) => {
     if (!state.hasResult) return;
-    draggingSplit = true;
-    updateSplitFromEvent(e.clientX);
+    draggingSplit = el.compareWrap;
+    updateSplit(el.compareWrap, e.clientX);
+  });
+  el.studioCompareWrap.addEventListener("mousedown", (e) => {
+    if (!state.hasResult) return;
+    draggingSplit = el.studioCompareWrap;
+    updateSplit(el.studioCompareWrap, e.clientX);
   });
   window.addEventListener("mousemove", (e) => {
-    if (draggingSplit) updateSplitFromEvent(e.clientX);
+    if (draggingSplit) updateSplit(draggingSplit, e.clientX);
   });
   window.addEventListener("mouseup", () => {
-    draggingSplit = false;
+    draggingSplit = null;
   });
 
-  el.btnCopy.addEventListener("click", async () => {
-    try {
-      await window.bbpCopyAgain();
-      el.btnCopy.classList.remove("primary");
-      el.btnCopy.classList.add("copied");
-      el.btnCopyLabel.textContent = "Copied";
-      el.topStatusText.textContent = "Copied";
-      el.footerStatus.textContent = `Copied to clipboard — press ${pasteKey} anywhere`;
-    } catch (err) {
-      el.footerStatus.textContent = String(err);
+  // Result actions
+  el.btnCopy.addEventListener("click", () => handleCopyAgain(el.btnCopy, el.btnCopyLabel));
+  el.btnStudioCopy.addEventListener("click", () => handleCopyAgain(el.btnStudioCopy, el.btnStudioCopyLabel));
+  el.btnStitchCopy.addEventListener("click", () => handleCopyAgain(el.btnStitchCopy, el.btnStitchCopyLabel));
+  [el.btnSave, el.btnStudioSave, el.btnStitchSave].forEach((b) => b.addEventListener("click", handleSaveAs));
+  [el.btnReveal, el.btnStudioReveal, el.btnStitchReveal].forEach((b) => {
+    b.addEventListener("click", () => window.bbpRevealOutput().catch(() => {}));
+  });
+
+  // Stitch A4 controls
+  wireSlotEvents("front", el.slotFrontCard, el.slotFrontDrop, el.btnFrontPick, el.btnFrontPaste, el.btnFrontRotate, el.btnFrontCrop);
+  wireSlotEvents("back", el.slotBackCard, el.slotBackDrop, el.btnBackPick, el.btnBackPaste, el.btnBackRotate, el.btnBackCrop);
+  el.btnSwapSlots.addEventListener("click", async () => {
+    await window.bbpSwapSlots().catch(() => {});
+    [state.stitch.front, state.stitch.back] = [state.stitch.back, state.stitch.front];
+    [state.stitch.frontCrop, state.stitch.backCrop] = [state.stitch.backCrop, state.stitch.frontCrop];
+    [state.stitch.frontRotate, state.stitch.backRotate] = [state.stitch.backRotate, state.stitch.frontRotate];
+    if (state.stitch.front) {
+      el.slotFrontImg.src = state.stitch.front.previewUrl;
+      el.slotFrontImg.classList.remove("hidden");
+      el.slotFrontPlaceholder.classList.add("hidden");
+    } else {
+      el.slotFrontImg.classList.add("hidden");
+      el.slotFrontPlaceholder.classList.remove("hidden");
     }
+    if (state.stitch.back) {
+      el.slotBackImg.src = state.stitch.back.previewUrl;
+      el.slotBackImg.classList.remove("hidden");
+      el.slotBackPlaceholder.classList.add("hidden");
+    } else {
+      el.slotBackImg.classList.add("hidden");
+      el.slotBackPlaceholder.classList.remove("hidden");
+    }
+    renderStitchPreview();
   });
-  el.btnSave.addEventListener("click", async () => {
-    try {
-      const saved = await window.bbpSaveAs();
-      el.footerStatus.textContent = "Saved to " + saved;
-    } catch (_) {}
+
+  el.stitchLayoutGroup.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el.stitchLayoutGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.stitch.layout = btn.dataset.layout;
+      renderStitchPreview();
+    });
   });
-  el.btnReveal.addEventListener("click", async () => {
-    try {
-      await window.bbpRevealOutput();
-    } catch (_) {}
+  el.stitchScaleRange.addEventListener("input", () => {
+    const pct = parseInt(el.stitchScaleRange.value, 10) || 78;
+    state.stitch.cardScale = pct / 100;
+    el.stitchScaleVal.textContent = pct + "%";
+    renderStitchPreview();
+  });
+  el.stitchBorderGroup.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el.stitchBorderGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.stitch.border = btn.dataset.border === "on";
+      renderStitchPreview();
+    });
+  });
+  el.stitchRemoveBGGroup.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el.stitchRemoveBGGroup.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.stitch.removeBG = btn.dataset.val;
+    });
+  });
+  el.btnSlotCropReset.addEventListener("click", () => {
+    if (state.stitch.editingSlot === "back") state.stitch.backCrop = DEFAULT_CROP();
+    else state.stitch.frontCrop = DEFAULT_CROP();
+    slotCropCtrl.setRect(DEFAULT_CROP());
+  });
+  el.btnSlotCropDone.addEventListener("click", () => {
+    state.stitch.editingSlot = null;
+    el.slotCropOverlay.classList.add("hidden");
   });
 }
 
@@ -500,9 +1758,12 @@ async function init() {
   }
 
   renderPresets();
+  syncSoundButtons();
   await validateRuleLive();
+  await validateStitchRuleLive();
   wireEvents();
   syncCardDimensions();
+  syncPeekVisuals();
 }
 
 window.addEventListener("DOMContentLoaded", init);

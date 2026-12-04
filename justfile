@@ -66,6 +66,7 @@ mac-build:
     rm -rf "$app_dir"
     mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
     go build -trimpath -ldflags="-s -w" -o "$app_dir/Contents/MacOS/BoomBoomPaste" ./cmd/boomboompaste
+    cp assets/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
     cat > "$app_dir/Contents/Info.plist" <<'PLIST'
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -77,6 +78,8 @@ mac-build:
         <string>BoomBoomPaste</string>
         <key>CFBundleExecutable</key>
         <string>BoomBoomPaste</string>
+        <key>CFBundleIconFile</key>
+        <string>AppIcon</string>
         <key>CFBundleIdentifier</key>
         <string>com.boomboompaste.app</string>
         <key>CFBundleInfoDictionaryVersion</key>

@@ -10,32 +10,43 @@
   <div class="stage" id="stage">
     <div class="vignette" id="vignette" aria-hidden="true"></div>
     <div class="notch-card" id="notchCard">
-      <!-- Slim top notch pill visible when collapsed (and glowing Thinking pill if processing) -->
+      <!-- Collapsed bar / sideways processing bubble / done bulge -->
       <div class="notch-peek" id="notchPeek">
         <span class="peek-pill" id="peekIdlePill"></span>
+
         <div class="peek-thinking hidden" id="peekThinking">
-          <span class="peek-thinking-label" id="peekThinkingLabel">Fixing</span>
+          <span class="peek-thinking-label" id="peekThinkingLabel">Thinking</span>
           <span class="thinking-dots" aria-hidden="true">
             <i></i><i></i><i></i>
           </span>
         </div>
+
+        <div class="peek-done hidden" id="peekDone">
+          <div class="peek-done-top">
+            <span class="peek-done-badge" id="peekDoneBadge">
+              <span class="peek-done-mark" aria-hidden="true">
+                <span class="material-symbols-rounded">check</span>
+              </span>
+              <span id="peekDoneTitle">Copied to clipboard</span>
+            </span>
+          </div>
+          <div class="peek-done-sub" id="peekDoneSub">200x230 · 34.2 KB · JPG</div>
+        </div>
       </div>
 
-      <!-- Full HUD body visible when expanded -->
+      <!-- Compact Notch Body (default) -->
       <div class="notch-body" id="notchBody">
         <div class="top-row" id="dragBar">
           <div class="top-left">
+            <button class="icon-btn hidden" id="btnResetCompact" title="Back to start" aria-label="Back to start">
+              <span class="material-symbols-rounded">arrow_back</span>
+            </button>
             <button class="icon-btn" id="btnPick" title="Choose image" aria-label="Choose image">
               <span class="material-symbols-rounded">add_photo_alternate</span>
             </button>
             <button class="icon-btn" id="btnPin" title="Pin open" aria-label="Pin open">
               <span class="material-symbols-rounded">keep</span>
             </button>
-          </div>
-
-          <div class="top-status" id="topStatus">
-            <span class="status-dot" id="statusDot"></span>
-            <span id="topStatusText">Local GPU</span>
           </div>
 
           <div class="top-right">
@@ -62,10 +73,10 @@
               autocomplete="off"
               spellcheck="false"
             />
-            <button type="button" class="glossy-pill-btn idle-go-btn" id="btnRunIdle" title="Process image">
-              <span>Fix</span>
-              <span class="material-symbols-rounded">arrow_forward</span>
-            </button>
+          </div>
+          <div class="rule-feedback idle-feedback hidden" id="idleFeedback">
+            <span class="feedback-dot"></span>
+            <span class="feedback-text" id="idleFeedbackText"></span>
           </div>
         </section>
 
@@ -91,8 +102,7 @@
               <div class="source-row">
                 <span class="source-meta" id="sourceMeta">No image</span>
                 <div class="text-links">
-                  <button type="button" class="text-btn" id="btnReplace">Replace</button>
-                  <button type="button" class="text-btn" id="btnPasteSwap">Paste</button>
+                  <button type="button" class="text-btn" id="btnCropQuick" title="Open crop studio">Crop</button>
                 </div>
               </div>
 
@@ -108,7 +118,11 @@
                 <button type="button" class="glossy-pill-btn fix-btn" id="btnRunActive">Fix</button>
               </div>
 
-              <div class="live-line" id="liveLine">200x230 px | 20-50 KB | JPG</div>
+              <div class="rule-feedback" id="liveLine">
+                <span class="feedback-dot"></span>
+                <span class="thinking-dots inline hidden" id="compactThinkingDots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="feedback-text" id="liveLineText">200x230 px | 20-50 KB | JPG</span>
+              </div>
 
               <div class="result-block hidden" id="resultBlock">
                 <div class="checks-line" id="checksLine"></div>
@@ -158,23 +172,363 @@
             <div class="opt-item">
               <select class="model-select" id="modelSelect" aria-label="Model"></select>
             </div>
+            <div class="opt-item">
+              <div class="seg-group" data-group="soundEnabled">
+                <button type="button" class="seg-btn active" data-val="on" title="Soft droplet sounds on">Sound</button>
+                <button type="button" class="seg-btn" data-val="off" title="Mute sounds">Mute</button>
+              </div>
+            </div>
+            <div class="opt-item">
+              <span class="opt-key">Strip BG</span>
+              <div class="seg-group" data-group="removeBG">
+                <button type="button" class="seg-btn active" data-val="off" title="Keep background">Off</button>
+                <button type="button" class="seg-btn" data-val="card" title="Auto-detect and strip background from ID card / document">Card</button>
+                <button type="button" class="seg-btn" data-val="subject" title="Extract foreground subject cleanly to transparency">Subject</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- Bottom Corner Row -->
         <div class="bottom-row">
-          <button type="button" class="corner-chip" id="btnPaste" title="Paste image from clipboard">
-            <span class="material-symbols-rounded">content_paste</span>
-            <span>Paste</span>
-          </button>
+          <div class="bottom-left">
+            <button type="button" class="corner-chip" id="btnPaste" title="Paste image from clipboard">
+              <span class="material-symbols-rounded">content_paste</span>
+              <span>Paste</span>
+            </button>
+            <button type="button" class="corner-chip" id="btnA4Quick" title="Stitch Front + Back onto A4 sheet">
+              <span class="material-symbols-rounded">view_agenda</span>
+              <span>A4</span>
+            </button>
+          </div>
 
-          <span class="footer-status" id="footerStatus">Local GPU</span>
+          <span class="footer-status" id="footerStatus">Ready</span>
 
-          <button type="button" class="corner-chip" id="btnPresets">
-            <span class="material-symbols-rounded">apps</span>
-            <span id="presetsToggleText">Presets +</span>
-          </button>
+          <div class="bottom-right">
+            <button type="button" class="corner-chip" id="btnPresets">
+              <span class="material-symbols-rounded">apps</span>
+              <span id="presetsToggleText">Presets +</span>
+            </button>
+            <button type="button" class="expand-circle-btn" id="btnExpandBottom" title="Expand Studio (Crop & A4 Stitch)" aria-label="Expand Studio">
+              <span class="material-symbols-rounded">open_in_full</span>
+            </button>
+          </div>
         </div>
+      </div>
+
+      <!-- HeyClicky Expanded Studio Body -->
+      <div class="studio-body hidden" id="studioBody">
+        <aside class="studio-sidebar">
+          <div class="sidebar-top" id="studioDragSidebar">
+            <div class="sidebar-brand">
+              <span class="brand-glyph"></span>
+              <span class="sidebar-title">BoomBoomPaste</span>
+            </div>
+            <div class="sidebar-top-actions">
+              <button type="button" class="icon-btn" id="btnStudioPin" title="Pin open" aria-label="Pin open">
+                <span class="material-symbols-rounded">keep</span>
+              </button>
+              <button type="button" class="icon-btn" id="btnCollapse" title="Back to compact notch" aria-label="Collapse">
+                <span class="material-symbols-rounded">close_fullscreen</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="sidebar-label">WORKSPACE</div>
+            <button type="button" class="nav-pill active" id="navSingle" data-tool="single">
+              <span class="material-symbols-rounded">crop</span>
+              <span>Fix &amp; Crop</span>
+            </button>
+            <button type="button" class="nav-pill" id="navStitch" data-tool="stitch">
+              <span class="material-symbols-rounded">view_agenda</span>
+              <span>A4 ID Stitch</span>
+            </button>
+          </div>
+
+          <div class="sidebar-section sidebar-presets">
+            <div class="sidebar-label">PRESETS</div>
+            <div class="sidebar-preset-list" id="studioPresetList"></div>
+          </div>
+
+          <div class="sidebar-bottom">
+            <button type="button" class="icon-btn" id="btnStudioSound" title="Sound on — click to mute" aria-label="Toggle sound">
+              <span class="material-symbols-rounded" id="studioSoundIcon">volume_up</span>
+            </button>
+            <button type="button" class="icon-btn close-btn" id="btnStudioQuit" title="Quit BoomBoomPaste" aria-label="Quit">
+              <span class="material-symbols-rounded">close</span>
+            </button>
+          </div>
+        </aside>
+
+        <main class="studio-main">
+          <!-- Studio Single Fix & Pre/Post Crop Tool -->
+          <section class="studio-pane" id="paneSingle">
+            <header class="studio-header" id="studioDragHeader">
+              <div class="studio-header-left">
+                <span class="stitch-heading" id="studioSingleHeading">Fix &amp; Crop</span>
+                <div class="seg-group hidden" id="singleStageTabs">
+                  <button type="button" class="seg-btn active" data-stage="precrop">Pre-Crop</button>
+                  <button type="button" class="seg-btn" data-stage="compare">Compare</button>
+                  <button type="button" class="seg-btn" data-stage="postcrop">Post-Crop</button>
+                </div>
+              </div>
+
+              <div class="studio-header-right">
+                <div class="opt-item">
+                  <span class="opt-key">BG</span>
+                  <div class="seg-group" data-group="removeBG">
+                    <button type="button" class="seg-btn active" data-val="off" title="Keep background">Off</button>
+                    <button type="button" class="seg-btn" data-val="card" title="Extract ID card / document cleanly">Card</button>
+                    <button type="button" class="seg-btn" data-val="subject" title="Extract foreground subject cleanly">Subject</button>
+                  </div>
+                </div>
+                <button type="button" class="corner-chip hidden" id="btnResetSingle" title="Clear image and start over">
+                  <span class="material-symbols-rounded">restart_alt</span>
+                  <span>Reset</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="studio-canvas" id="singleCanvas">
+              <!-- Empty prompt -->
+              <div class="studio-empty" id="studioSingleEmpty">
+                <span class="material-symbols-rounded studio-empty-icon">add_photo_alternate</span>
+                <p class="studio-empty-title">Drop an image, paste, or pick a file</p>
+                <div class="studio-empty-actions">
+                  <button type="button" class="corner-chip" id="btnStudioPick">Choose file</button>
+                  <button type="button" class="corner-chip" id="btnStudioPaste">Paste</button>
+                </div>
+              </div>
+
+              <!-- Interactive Cropper Stage (Pre-Crop or Post-Crop) -->
+              <div class="crop-stage hidden" id="singleCropStage">
+                <div class="crop-floating-bar" id="cropToolbar">
+                  <div class="seg-group" id="aspectChips">
+                    <button type="button" class="seg-btn active" data-aspect="0">Free</button>
+                    <button type="button" class="seg-btn" data-aspect="1">1:1</button>
+                    <button type="button" class="seg-btn" data-aspect="0.75">3:4</button>
+                    <button type="button" class="seg-btn" data-aspect="1.586">ID Card</button>
+                    <button type="button" class="seg-btn" data-aspect="0.707">A4</button>
+                  </div>
+                  <button type="button" class="icon-btn" id="btnRotateSingle" title="Rotate 90° clockwise">
+                    <span class="material-symbols-rounded">rotate_right</span>
+                  </button>
+                  <button type="button" class="icon-btn" id="btnResetCrop" title="Reset crop box">
+                    <span class="material-symbols-rounded">crop_free</span>
+                  </button>
+                </div>
+                <div class="crop-img-wrap" id="singleCropWrap">
+                  <img id="singleCropImg" alt="Crop canvas" draggable="false" />
+                  <div class="crop-box" id="singleCropBox">
+                    <div class="crop-grid"></div>
+                    <span class="crop-handle nw" data-handle="nw"></span>
+                    <span class="crop-handle ne" data-handle="ne"></span>
+                    <span class="crop-handle sw" data-handle="sw"></span>
+                    <span class="crop-handle se" data-handle="se"></span>
+                    <span class="crop-dim-badge" id="singleCropBadge">100%</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Studio Split Compare Stage -->
+              <div class="studio-compare-stage hidden" id="studioCompareStage">
+                <div class="studio-compare-wrap" id="studioCompareWrap">
+                  <img id="studioImgBefore" alt="Before" draggable="false" />
+                  <div class="compare-after" id="studioCompareAfter">
+                    <img id="studioImgAfter" alt="After" draggable="false" />
+                  </div>
+                  <div class="compare-line" id="studioCompareLine">
+                    <div class="compare-knob"></div>
+                  </div>
+                  <span class="mini-tag left">Original</span>
+                  <span class="mini-tag right">Fixed</span>
+                </div>
+              </div>
+            </div>
+
+            <footer class="studio-footer">
+              <div class="studio-footer-row">
+                <div class="rule-bar studio-rule-bar" id="studioRuleWrap">
+                  <input type="text" id="ruleInputStudio" class="rule-input" placeholder="200x230 20-50kb jpg" autocomplete="off" spellcheck="false" />
+                  <button type="button" class="glossy-pill-btn" id="btnStudioRun">Fix</button>
+                </div>
+                <div class="studio-actions hidden" id="studioResultActions">
+                  <button type="button" class="action-pill primary" id="btnStudioCopy">
+                    <span class="material-symbols-rounded">content_copy</span>
+                    <span id="btnStudioCopyLabel">Copied</span>
+                  </button>
+                  <button type="button" class="action-pill" id="btnStudioSave">
+                    <span class="material-symbols-rounded">download</span>
+                    <span>Save</span>
+                  </button>
+                  <button type="button" class="action-pill" id="btnStudioReveal">
+                    <span class="material-symbols-rounded">folder_open</span>
+                  </button>
+                </div>
+              </div>
+              <div class="studio-meta-row">
+                <div class="rule-feedback" id="studioFeedback">
+                  <span class="feedback-dot"></span>
+                  <span class="thinking-dots inline hidden" id="studioThinkingDots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="feedback-text" id="studioFeedbackText">Ready</span>
+                </div>
+                <div class="checks-line" id="studioChecksLine"></div>
+              </div>
+            </footer>
+          </section>
+
+          <!-- Studio A4 Front + Back Stitch Tool -->
+          <section class="studio-pane hidden" id="paneStitch">
+            <header class="studio-header" id="stitchDragHeader">
+              <div class="stitch-title-group">
+                <span class="stitch-heading">A4 Sheet Stitch</span>
+                <span class="stitch-sub">Merge Front &amp; Back onto white A4</span>
+              </div>
+              <div class="studio-header-right">
+                <div class="seg-group" id="stitchLayoutGroup">
+                  <button type="button" class="seg-btn active" data-layout="vertical">Vertical</button>
+                  <button type="button" class="seg-btn" data-layout="horizontal">Side-by-Side</button>
+                </div>
+                <button type="button" class="corner-chip" id="btnSwapSlots" title="Swap Front & Back">
+                  <span class="material-symbols-rounded">swap_vert</span>
+                  <span>Swap</span>
+                </button>
+                <button type="button" class="corner-chip hidden" id="btnClearStitch" title="Clear slots and start over">
+                  <span class="material-symbols-rounded">restart_alt</span>
+                  <span>Clear</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="stitch-workspace">
+              <div class="stitch-slots">
+                <!-- Front Slot -->
+                <div class="slot-card" id="slotFrontCard" data-slot="front">
+                  <div class="slot-head">
+                    <span class="slot-label">1. Front Side</span>
+                    <div class="slot-head-actions">
+                      <button type="button" class="text-btn" id="btnFrontPick">Pick</button>
+                      <button type="button" class="text-btn" id="btnFrontPaste">Paste</button>
+                      <button type="button" class="text-btn" id="btnFrontRotate" title="Rotate 90°">↻</button>
+                      <button type="button" class="text-btn" id="btnFrontCrop">Crop</button>
+                    </div>
+                  </div>
+                  <div class="slot-drop" id="slotFrontDrop">
+                    <span class="slot-placeholder" id="slotFrontPlaceholder">Drop, paste, or pick Front</span>
+                    <img id="slotFrontImg" class="hidden" alt="Front" draggable="false" />
+                  </div>
+                </div>
+
+                <!-- Back Slot -->
+                <div class="slot-card" id="slotBackCard" data-slot="back">
+                  <div class="slot-head">
+                    <span class="slot-label">2. Back Side</span>
+                    <div class="slot-head-actions">
+                      <button type="button" class="text-btn" id="btnBackPick">Pick</button>
+                      <button type="button" class="text-btn" id="btnBackPaste">Paste</button>
+                      <button type="button" class="text-btn" id="btnBackRotate" title="Rotate 90°">↻</button>
+                      <button type="button" class="text-btn" id="btnBackCrop">Crop</button>
+                    </div>
+                  </div>
+                  <div class="slot-drop" id="slotBackDrop">
+                    <span class="slot-placeholder" id="slotBackPlaceholder">Drop, paste, or pick Back</span>
+                    <img id="slotBackImg" class="hidden" alt="Back" draggable="false" />
+                  </div>
+                </div>
+
+                <!-- Stitch options -->
+                <div class="stitch-controls-card">
+                  <div class="stitch-opt-row">
+                    <span class="opt-key">Card Width</span>
+                    <input type="range" id="stitchScaleRange" min="55" max="90" value="78" />
+                    <span class="opt-val" id="stitchScaleVal">78%</span>
+                  </div>
+                  <div class="stitch-opt-row">
+                    <span class="opt-key">Card Border</span>
+                    <div class="seg-group" id="stitchBorderGroup">
+                      <button type="button" class="seg-btn active" data-border="on">On</button>
+                      <button type="button" class="seg-btn" data-border="off">Off</button>
+                    </div>
+                  </div>
+                  <div class="stitch-opt-row">
+                    <span class="opt-key">Strip BG</span>
+                    <div class="seg-group" id="stitchRemoveBGGroup">
+                      <button type="button" class="seg-btn" data-val="off" title="Keep original card background">Off</button>
+                      <button type="button" class="seg-btn active" data-val="card" title="Auto-strip card background cleanly onto white A4">Card</button>
+                      <button type="button" class="seg-btn" data-val="subject" title="Subject cutout mask">Subject</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Live White A4 Sheet Preview or Slot Crop Editor -->
+              <div class="stitch-preview-area">
+                <div class="a4-sheet-preview" id="a4PreviewWrap">
+                  <div class="a4-paper" id="a4Paper">
+                    <img id="a4PreviewFront" class="a4-card-img hidden" alt="Front on A4" draggable="false" />
+                    <img id="a4PreviewBack" class="a4-card-img hidden" alt="Back on A4" draggable="false" />
+                    <span class="a4-empty-note" id="a4EmptyNote">White A4 Preview</span>
+                  </div>
+                  <img id="a4ResultImg" class="a4-result-img hidden" alt="Stitched A4 Result" draggable="false" />
+                </div>
+
+                <!-- Inline Slot Cropper Overlay inside Stitch Preview -->
+                <div class="slot-crop-overlay hidden" id="slotCropOverlay">
+                  <div class="slot-crop-bar">
+                    <span id="slotCropTitle">Crop Front</span>
+                    <div class="slot-crop-btns">
+                      <button type="button" class="corner-chip" id="btnSlotCropReset">Reset</button>
+                      <button type="button" class="glossy-pill-btn" id="btnSlotCropDone">Done</button>
+                    </div>
+                  </div>
+                  <div class="crop-stage" id="slotCropStage">
+                    <div class="crop-img-wrap" id="slotCropWrap">
+                      <img id="slotCropImg" alt="Crop slot" draggable="false" />
+                      <div class="crop-box" id="slotCropBox">
+                        <div class="crop-grid"></div>
+                        <span class="crop-handle nw" data-handle="nw"></span>
+                        <span class="crop-handle ne" data-handle="ne"></span>
+                        <span class="crop-handle sw" data-handle="sw"></span>
+                        <span class="crop-handle se" data-handle="se"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <footer class="studio-footer">
+              <div class="studio-footer-row">
+                <div class="rule-bar studio-rule-bar" id="stitchRuleWrap">
+                  <input type="text" id="ruleInputStitch" class="rule-input" value="1240x1754 <=300kb jpg" placeholder="a4 <=300kb jpg" autocomplete="off" spellcheck="false" />
+                  <button type="button" class="glossy-pill-btn" id="btnStitchRun">Stitch A4</button>
+                </div>
+                <div class="studio-actions hidden" id="stitchResultActions">
+                  <button type="button" class="action-pill primary" id="btnStitchCopy">
+                    <span class="material-symbols-rounded">content_copy</span>
+                    <span id="btnStitchCopyLabel">Copied</span>
+                  </button>
+                  <button type="button" class="action-pill" id="btnStitchSave">
+                    <span class="material-symbols-rounded">download</span>
+                    <span>Save</span>
+                  </button>
+                  <button type="button" class="action-pill" id="btnStitchReveal">
+                    <span class="material-symbols-rounded">folder_open</span>
+                  </button>
+                </div>
+              </div>
+              <div class="studio-meta-row">
+                <div class="rule-feedback" id="stitchFeedback">
+                  <span class="feedback-dot"></span>
+                  <span class="thinking-dots inline hidden" id="stitchThinkingDots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="feedback-text" id="stitchFeedbackText">A4 Portrait (1240x1754 px) · max 300 KB · JPG</span>
+                </div>
+                <div class="checks-line" id="stitchChecksLine"></div>
+              </div>
+            </footer>
+          </section>
+        </main>
       </div>
     </div>
   </div>
