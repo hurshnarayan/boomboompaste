@@ -25,9 +25,13 @@ const (
 	wsClipSib  = 0x04000000
 	wsVisible  = 0x10000000
 
-	wsExToolWindow = 0x00000080
-	wsExAppWindow  = 0x00040000
-	wsExTopMost    = 0x00000008
+	wsExToolWindow  = 0x00000080
+	wsExAppWindow   = 0x00040000
+	wsExTopMost     = 0x00000008
+	wsExTransparent = 0x00000020
+	wsExLayered     = 0x00080000
+
+	lwaAlpha = 0x00000002
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
@@ -35,8 +39,7 @@ const (
 	swpNoActivate   = 0x0010
 	swpFrameChanged = 0x0020
 
-	hwndTopMost   = ^uintptr(0) // -1
-	hwndNoTopMost = ^uintptr(1) // -2
+	hwndTopMost = ^uintptr(0) // -1
 
 	wmNCLButtonDown = 0x00A1
 	htCaption       = 2
@@ -44,11 +47,13 @@ const (
 
 	spiGetWorkArea = 0x0030
 
-	dwmwaDarkMode     = 20
-	dwmwaCornerPref   = 33
-	dwmwaBackdropType = 38
-	dwmwcpDoNotRound  = 1
-	dwmsbtNone        = 1
+	dwmwaNcRenderingPolicy = 2
+	dwmncrpDisabled        = 1
+	dwmwaDarkMode          = 20
+	dwmwaCornerPref        = 33
+	dwmwaBackdropType      = 38
+	dwmwcpDoNotRound       = 1
+	dwmsbtNone             = 1
 
 	ofnFileMustExist = 0x00001000
 	ofnPathMustExist = 0x00000800
@@ -58,13 +63,12 @@ const (
 
 var (
 	user32                  = syscall.NewLazyDLL("user32.dll")
-	gdi32                   = syscall.NewLazyDLL("gdi32.dll")
 	dwmapi                  = syscall.NewLazyDLL("dwmapi.dll")
 	comdlg32                = syscall.NewLazyDLL("comdlg32.dll")
 	procGetWindowLongPtrW   = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
+	procSetLayeredAttr      = user32.NewProc("SetLayeredWindowAttributes")
 	procSetWindowPos        = user32.NewProc("SetWindowPos")
-	procSetWindowRgn        = user32.NewProc("SetWindowRgn")
 	procGetWindowRect       = user32.NewProc("GetWindowRect")
 	procGetCursorPos        = user32.NewProc("GetCursorPos")
 	procReleaseCapture      = user32.NewProc("ReleaseCapture")
@@ -72,8 +76,6 @@ var (
 	procShowWindow          = user32.NewProc("ShowWindow")
 	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
 	procSystemParametersW   = user32.NewProc("SystemParametersInfoW")
-	procCreateRoundRectRgn  = gdi32.NewProc("CreateRoundRectRgn")
-	procDeleteObject        = gdi32.NewProc("DeleteObject")
 	procDwmSetWindowAttr    = dwmapi.NewProc("DwmSetWindowAttribute")
 	procDwmExtendFrame      = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
 	procGetOpenFileNameW    = comdlg32.NewProc("GetOpenFileNameW")
@@ -125,44 +127,45 @@ type openFileNameW struct {
 	FlagsEx           uint32
 }
 
-// NotchController manages the top-edge dynamic notch hit-testing, hover expand/collapse,
-// and OS click-through window region clipping.
+// NotchController manages top-edge hover detection and click-through toggling.
 type NotchController struct {
-	mu           sync.Mutex
-	hwnd         uintptr
-	canvasW      int
-	canvasH      int
-	notchW       int
-	notchH       int
-	cardW        int
-	cardH        int
-	expanded     bool
-	pinned       bool
-	locked       bool // true when input focused, processing, or modal open
-	collapseGen  uint64
+	mu            sync.Mutex
+	hwnd          uintptr
+	canvasW       int
+	canvasH       int
+	notchW        int
+	notchH        int
+	cardW         int
+	cardH         int
+	topOffset     int
+	expanded      bool
+	pinned        bool
+	locked        bool
+	clickThrough  bool
 	onStateChange func(expanded bool)
-	dispatch     func(func())
-	stopCh       chan struct{}
+	dispatch      func(func())
+	stopCh        chan struct{}
 }
 
 // NewNotchController creates a controller for a top-edge floating notch HUD.
 func NewNotchController(hwnd unsafe.Pointer, canvasW int, canvasH int, dispatch func(func()), onStateChange func(bool)) *NotchController {
-	nc := &NotchController{
+	return &NotchController{
 		hwnd:          uintptr(hwnd),
 		canvasW:       canvasW,
 		canvasH:       canvasH,
-		notchW:        152,
-		notchH:        28,
-		cardW:         560,
-		cardH:         172,
+		notchW:        96,
+		notchH:        10,
+		cardW:         480,
+		cardH:         154,
+		topOffset:     8,
+		clickThrough:  true,
 		dispatch:      dispatch,
 		onStateChange: onStateChange,
 		stopCh:        make(chan struct{}),
 	}
-	return nc
 }
 
-// StyleNotchCanvas configures a transparent topmost frameless canvas anchored at y=0 top-center.
+// StyleNotchCanvas configures a frameless transparent topmost canvas with zero DWM shadow.
 func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	if hwnd == nil {
 		return
@@ -174,22 +177,25 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	procSetWindowLongPtrW.Call(h, gwlStyle, newStyle)
 
 	exStyle, _, _ := procGetWindowLongPtrW.Call(h, gwlExStyle)
-	newEx := (exStyle &^ wsExAppWindow) | wsExToolWindow | wsExTopMost
+	newEx := (exStyle &^ wsExAppWindow) | wsExToolWindow | wsExTopMost | wsExLayered | wsExTransparent
 	procSetWindowLongPtrW.Call(h, gwlExStyle, newEx)
+	procSetLayeredAttr.Call(h, 0, 255, lwaAlpha)
 
-	// Extend DWM glass into full client area without system backdrop box,
-	// letting WebView2 transparent pixels be 100% invisible.
-	m := margins{Left: -1, Right: -1, Top: -1, Bottom: -1}
-	procDwmExtendFrame.Call(h, uintptr(unsafe.Pointer(&m)))
-
-	dark := uint32(1)
-	procDwmSetWindowAttr.Call(h, dwmwaDarkMode, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
+	// Disable DWM window shadow & rounded frame so there is no rectangular shadow halo.
+	ncDisabled := uint32(dwmncrpDisabled)
+	procDwmSetWindowAttr.Call(h, dwmwaNcRenderingPolicy, uintptr(unsafe.Pointer(&ncDisabled)), unsafe.Sizeof(ncDisabled))
 
 	noRound := uint32(dwmwcpDoNotRound)
 	procDwmSetWindowAttr.Call(h, dwmwaCornerPref, uintptr(unsafe.Pointer(&noRound)), unsafe.Sizeof(noRound))
 
 	noBackdrop := uint32(dwmsbtNone)
 	procDwmSetWindowAttr.Call(h, dwmwaBackdropType, uintptr(unsafe.Pointer(&noBackdrop)), unsafe.Sizeof(noBackdrop))
+
+	dark := uint32(1)
+	procDwmSetWindowAttr.Call(h, dwmwaDarkMode, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
+
+	m := margins{Left: -1, Right: -1, Top: -1, Bottom: -1}
+	procDwmExtendFrame.Call(h, uintptr(unsafe.Pointer(&m)))
 
 	dpi := windowDPI(h)
 	pxW := int(uintptr(canvasW) * uintptr(dpi) / 96)
@@ -204,13 +210,13 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 		x = int(wa.Left)
 	}
 
-	procSetWindowPos.Call(h, hwndTopMost, uintptr(x), uintptr(y), uintptr(pxW), uintptr(pxH), swpFrameChanged)
+	procSetWindowPos.Call(h, hwndTopMost, uintptr(x), uintptr(y), uintptr(pxW), uintptr(pxH), swpFrameChanged|swpNoActivate)
 }
 
-// Start begins 60Hz cursor hit-testing so hovering the top notch smoothly expands
-// the HUD and hovering out collapses it back into click-through mode.
+// Start begins 60Hz cursor hit-testing so hovering the top edge expands the HUD
+// and moving outside restores click-through immediately.
 func (nc *NotchController) Start() {
-	nc.applyRegion(false)
+	nc.setClickThrough(true)
 	go nc.pollLoop()
 }
 
@@ -228,13 +234,7 @@ func (nc *NotchController) SetCardDimensions(cardW int, cardH int) {
 	nc.mu.Lock()
 	nc.cardW = cardW
 	nc.cardH = cardH
-	exp := nc.expanded
 	nc.mu.Unlock()
-	if exp {
-		nc.dispatch(func() {
-			nc.applyRegion(true)
-		})
-	}
 }
 
 // SetPinned pins or unpins the expanded HUD.
@@ -265,36 +265,33 @@ func (nc *NotchController) SetExpanded(open bool) {
 		return
 	}
 	nc.expanded = open
-	nc.collapseGen++
-	gen := nc.collapseGen
 	nc.mu.Unlock()
 
-	if open {
-		nc.dispatch(func() {
-			nc.applyRegion(true)
-			if nc.onStateChange != nil {
-				nc.onStateChange(true)
-			}
-		})
-	} else {
-		nc.dispatch(func() {
-			if nc.onStateChange != nil {
-				nc.onStateChange(false)
-			}
-		})
-		// Clip OS hit region back to the slim top notch after the CSS collapse animation completes.
-		go func(myGen uint64) {
-			time.Sleep(290 * time.Millisecond)
-			nc.mu.Lock()
-			stillClosed := !nc.expanded && nc.collapseGen == myGen
-			nc.mu.Unlock()
-			if stillClosed {
-				nc.dispatch(func() {
-					nc.applyRegion(false)
-				})
-			}
-		}(gen)
+	nc.dispatch(func() {
+		nc.setClickThrough(!open)
+		if nc.onStateChange != nil {
+			nc.onStateChange(open)
+		}
+	})
+}
+
+func (nc *NotchController) setClickThrough(passThrough bool) {
+	nc.mu.Lock()
+	if nc.clickThrough == passThrough {
+		nc.mu.Unlock()
+		return
 	}
+	nc.clickThrough = passThrough
+	nc.mu.Unlock()
+
+	exStyle, _, _ := procGetWindowLongPtrW.Call(nc.hwnd, gwlExStyle)
+	var newEx uintptr
+	if passThrough {
+		newEx = exStyle | wsExTransparent
+	} else {
+		newEx = exStyle &^ wsExTransparent
+	}
+	procSetWindowLongPtrW.Call(nc.hwnd, gwlExStyle, newEx)
 }
 
 func (nc *NotchController) pollLoop() {
@@ -326,13 +323,14 @@ func (nc *NotchController) pollLoop() {
 			notchH := int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
 			cardW := int32(uintptr(nc.cardW) * uintptr(dpi) / 96)
 			cardH := int32(uintptr(nc.cardH) * uintptr(dpi) / 96)
+			topOff := int32(uintptr(nc.topOffset) * uintptr(dpi) / 96)
 			nc.mu.Unlock()
 
 			centerX := (wr.Left + wr.Right) / 2
-			inNotch := pt.X >= centerX-notchW/2-8 && pt.X <= centerX+notchW/2+8 &&
-				pt.Y >= wr.Top && pt.Y <= wr.Top+notchH+4
-			inCard := pt.X >= centerX-cardW/2-12 && pt.X <= centerX+cardW/2+12 &&
-				pt.Y >= wr.Top && pt.Y <= wr.Top+cardH+16
+			inNotch := pt.X >= centerX-notchW/2-12 && pt.X <= centerX+notchW/2+12 &&
+				pt.Y >= wr.Top && pt.Y <= wr.Top+notchH+6
+			inCard := pt.X >= centerX-cardW/2 && pt.X <= centerX+cardW/2 &&
+				pt.Y >= wr.Top && pt.Y <= wr.Top+topOff+cardH
 
 			if !exp {
 				leaveSince = time.Time{}
@@ -340,54 +338,22 @@ func (nc *NotchController) pollLoop() {
 					nc.SetExpanded(true)
 				}
 			} else {
+				// Dynamically allow clicking outside the visible card even while open,
+				// and restore interactive events as soon as the cursor moves back onto the card.
+				nc.dispatch(func() {
+					nc.setClickThrough(!inCard)
+				})
 				if inCard || pinned || locked {
 					leaveSince = time.Time{}
 				} else {
 					if leaveSince.IsZero() {
 						leaveSince = time.Now()
-					} else if time.Since(leaveSince) >= 140*time.Millisecond {
+					} else if time.Since(leaveSince) >= 120*time.Millisecond {
 						leaveSince = time.Time{}
 						nc.SetExpanded(false)
 					}
 				}
 			}
-		}
-	}
-}
-
-func (nc *NotchController) applyRegion(open bool) {
-	dpi := windowDPI(nc.hwnd)
-	canvasPxW := int32(uintptr(nc.canvasW) * uintptr(dpi) / 96)
-	centerX := canvasPxW / 2
-
-	nc.mu.Lock()
-	var wPx, hPx, rad int32
-	if open {
-		wPx = int32(uintptr(nc.cardW)*uintptr(dpi)/96) + 32
-		hPx = int32(uintptr(nc.cardH)*uintptr(dpi)/96) + 36
-		rad = int32(28 * uintptr(dpi) / 96)
-	} else {
-		wPx = int32(uintptr(nc.notchW) * uintptr(dpi) / 96)
-		hPx = int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
-		rad = int32(18 * uintptr(dpi) / 96)
-	}
-	nc.mu.Unlock()
-
-	left := centerX - wPx/2
-	right := centerX + wPx/2
-	// Shift top negative by radius so top corners are flush/square at y=0 while bottom corners are rounded.
-	rgn, _, _ := procCreateRoundRectRgn.Call(
-		uintptr(left),
-		uintptr(-rad),
-		uintptr(right),
-		uintptr(hPx),
-		uintptr(rad),
-		uintptr(rad),
-	)
-	if rgn != 0 {
-		ret, _, _ := procSetWindowRgn.Call(nc.hwnd, rgn, 1)
-		if ret == 0 {
-			procDeleteObject.Call(rgn)
 		}
 	}
 }

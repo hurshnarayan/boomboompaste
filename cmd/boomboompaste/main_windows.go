@@ -41,8 +41,8 @@ func main() {
 	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "BoomBoomPaste", "webview2")
 	_ = os.MkdirAll(dataPath, 0o755)
 
-	const canvasW = 640
-	const canvasH = 440
+	const canvasW = 580
+	const canvasH = 380
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,

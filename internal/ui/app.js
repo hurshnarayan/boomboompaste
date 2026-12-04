@@ -14,7 +14,6 @@ const state = {
 
 const el = {
   notchCard: document.getElementById("notchCard"),
-  peekLabel: document.getElementById("peekLabel"),
   dragBar: document.getElementById("dragBar"),
   topStatus: document.getElementById("topStatus"),
   btnPick: document.getElementById("btnPick"),
@@ -26,7 +25,6 @@ const el = {
   idleRuleWrap: document.getElementById("idleRuleWrap"),
   ruleInputIdle: document.getElementById("ruleInputIdle"),
   btnRunIdle: document.getElementById("btnRunIdle"),
-  idleRuleHint: document.getElementById("idleRuleHint"),
 
   activeView: document.getElementById("activeView"),
   compareWrap: document.getElementById("compareWrap"),
@@ -85,16 +83,16 @@ async function validateRuleLive() {
   if (res.ok) {
     el.idleRuleWrap.classList.remove("invalid");
     el.activeRuleWrap.classList.remove("invalid");
-    el.idleRuleHint.classList.remove("err");
+    el.footerStatus.classList.remove("err");
     el.liveLine.classList.remove("err");
-    el.idleRuleHint.textContent = res.spec.summary;
+    el.footerStatus.textContent = res.spec.summary;
     el.liveLine.textContent = res.spec.summary;
   } else {
     el.idleRuleWrap.classList.add("invalid");
     el.activeRuleWrap.classList.add("invalid");
-    el.idleRuleHint.classList.add("err");
+    el.footerStatus.classList.add("err");
     el.liveLine.classList.add("err");
-    el.idleRuleHint.textContent = res.error;
+    el.footerStatus.textContent = res.error;
     el.liveLine.textContent = res.error;
   }
 }
@@ -119,10 +117,10 @@ function renderPresets() {
 }
 
 function syncCardDimensions() {
-  const w = 560;
-  let h = state.hasImage ? 258 : 172;
-  if (!el.presetsDrawer.classList.contains("hidden")) h += 36;
-  if (!el.optionsDrawer.classList.contains("hidden")) h += 42;
+  const w = 480;
+  let h = state.hasImage ? 248 : 154;
+  if (!el.presetsDrawer.classList.contains("hidden")) h += 34;
+  if (!el.optionsDrawer.classList.contains("hidden")) h += 40;
   document.documentElement.style.setProperty("--card-w", w + "px");
   document.documentElement.style.setProperty("--card-h", h + "px");
   window.bbpResize(w, h);
@@ -152,9 +150,8 @@ function showSource(info) {
   el.tagAfter.classList.add("hidden");
 
   el.sourceMeta.textContent = `${info.fileName} (${info.width}x${info.height}, ${formatBytes(info.bytes)})`;
-  el.peekLabel.textContent = "Ready";
   el.footerStatus.textContent = "Ready";
-  el.topStatus.textContent = "";
+  el.topStatus.textContent = "Local GPU";
   syncCardDimensions();
   window.bbpSetExpanded(true);
 }
@@ -192,14 +189,12 @@ function showResult(resp) {
 
   if (resp.clipboardCopied) {
     el.btnCopyLabel.textContent = "Copied";
-    el.peekLabel.textContent = "Copied";
     el.footerStatus.textContent = "Copied to clipboard. Press Ctrl+V anywhere.";
   } else {
     el.btnCopyLabel.textContent = "Copy";
-    el.peekLabel.textContent = "Done";
     el.footerStatus.textContent = resp.clipboardError || "Done";
   }
-  el.topStatus.textContent = "";
+  el.topStatus.textContent = "Local GPU";
   syncCardDimensions();
 }
 
@@ -229,7 +224,7 @@ async function runProcess() {
     });
     showResult(resp);
   } catch (err) {
-    el.topStatus.textContent = "";
+    el.topStatus.textContent = "Local GPU";
     el.footerStatus.textContent = String(err);
   } finally {
     state.processing = false;
