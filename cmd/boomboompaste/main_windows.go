@@ -27,6 +27,7 @@ func (b *webviewBridge) SetCardDimensions(w int, h int)   { b.notch.SetCardDimen
 func (b *webviewBridge) SetPinned(pinned bool)            { b.notch.SetPinned(pinned) }
 func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(locked) }
 func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
+func (b *webviewBridge) Eval(js string)                   { b.wv.Dispatch(func() { b.wv.Eval(js) }) }
 
 func main() {
 	// Transparent WebView2 surface; the host window behind it is color-keyed out
@@ -76,6 +77,9 @@ func main() {
 			}
 		},
 	)
+	notch.OnPasteHotkey = func() {
+		w.Eval("window.__bbpHotkeyPaste && window.__bbpHotkeyPaste()")
+	}
 	notch.Start()
 	defer notch.Stop()
 
@@ -92,6 +96,7 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpPickFile", a.PickFile)
 	_ = w.Bind("bbpPasteClipboard", a.PasteFromClipboard)
 	_ = w.Bind("bbpProcess", a.Process)
+	_ = w.Bind("bbpStartProcess", a.StartProcess)
 	_ = w.Bind("bbpCopyAgain", a.CopyAgain)
 	_ = w.Bind("bbpSaveAs", a.SaveAs)
 	_ = w.Bind("bbpRevealOutput", a.RevealOutput)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"unicode/utf16"
@@ -49,6 +50,9 @@ type ClipboardImage struct {
 // CopyFile puts a file path onto the Windows clipboard as CF_HDROP
 // so Ctrl+V pastes the exact processed file into portals and Explorer.
 func CopyFile(filePath string) error {
+	// OpenClipboard/CloseClipboard must run on the same OS thread.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	absPath, err := filepath.Abs(filePath)
 	if err != nil {
 		return err
@@ -95,6 +99,8 @@ func CopyFile(filePath string) error {
 // ReadImage reads either a copied image file (CF_HDROP) or a screenshot bitmap (CF_DIB)
 // from the Windows clipboard.
 func ReadImage() (ClipboardImage, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if ok, _, _ := procOpenClipboard.Call(0); ok == 0 {
 		return ClipboardImage{}, fmt.Errorf("could not open clipboard")
 	}

@@ -30,6 +30,8 @@ const el = {
   compareWrap: document.getElementById("compareWrap"),
   imgBefore: document.getElementById("imgBefore"),
   compareAfter: document.getElementById("compareAfter"),
+  compareProgress: document.getElementById("compareProgress"),
+  compareProgressFill: document.getElementById("compareProgressFill"),
   imgAfter: document.getElementById("imgAfter"),
   compareLine: document.getElementById("compareLine"),
   tagBefore: document.getElementById("tagBefore"),
@@ -167,6 +169,8 @@ function showResult(resp) {
   const r = resp.result;
   state.hasResult = true;
 
+  // Compare the same crop at the same size: plain resize vs Upscayl-enhanced.
+  if (resp.beforePreviewUrl) el.imgBefore.src = resp.beforePreviewUrl;
   el.compareAfter.classList.remove("hidden");
   el.imgAfter.src = resp.outputPreviewUrl;
   el.compareLine.classList.remove("hidden");
@@ -213,20 +217,34 @@ async function runProcess() {
   el.topStatus.textContent = "Running Upscayl GPU...";
   el.footerStatus.textContent = "Processing locally...";
 
+  setProgress(0);
+  el.compareProgress.classList.remove("hidden");
   try {
-    const resp = await window.bbpProcess({
-      ruleText: state.ruleText,
-      modelId: el.modelSelect.value,
-      upscaleMode: state.upscaleMode,
-      fitMode: state.fitMode,
-      focusX: 0.5,
-      focusY: 0.36,
+    // Runs in the background so the card keeps animating; progress arrives via
+    // window.__bbpProgress and the result via __bbpProcessDone/Failed.
+    const resp = await new Promise((resolve, reject) => {
+      window.__bbpProcessDone = resolve;
+      window.__bbpProcessFailed = (msg) => reject(new Error(msg));
+      window
+        .bbpStartProcess({
+          ruleText: state.ruleText,
+          modelId: el.modelSelect.value,
+          upscaleMode: state.upscaleMode,
+          fitMode: state.fitMode,
+          focusX: 0.5,
+          focusY: 0.36,
+        })
+        .catch(reject);
     });
+    setProgress(100);
     showResult(resp);
   } catch (err) {
     el.topStatus.textContent = "Local GPU";
-    el.footerStatus.textContent = String(err);
+    el.footerStatus.textContent = err && err.message ? err.message : String(err);
   } finally {
+    window.__bbpProcessDone = null;
+    window.__bbpProcessFailed = null;
+    el.compareProgress.classList.add("hidden");
     state.processing = false;
     el.btnRunIdle.disabled = false;
     el.btnRunActive.disabled = false;
@@ -249,6 +267,18 @@ async function loadImageFile(file) {
   };
   reader.readAsDataURL(file);
 }
+
+function setProgress(pct) {
+  el.compareProgressFill.style.width = pct + "%";
+}
+
+window.__bbpProgress = (pct) => {
+  if (!state.processing) return;
+  setProgress(pct);
+  el.btnRunActive.textContent = pct + "%";
+  el.topStatus.textContent = `Upscayl GPU ${pct}%`;
+  el.footerStatus.textContent = pct < 100 ? "Upscayl is rebuilding detail..." : "Resizing and compressing...";
+};
 
 async function handlePaste() {
   try {
@@ -302,6 +332,8 @@ function wireEvents() {
       el.footerStatus.textContent = "No image found in clipboard.";
     }
   };
+  // Ctrl+V while hovering the card when another app has focus (native hotkey).
+  window.__bbpHotkeyPaste = pasteAction;
   el.btnPaste.addEventListener("click", pasteAction);
   el.btnPasteSwap.addEventListener("click", pasteAction);
 
@@ -332,7 +364,10 @@ function wireEvents() {
         return;
       }
     }
-    if (!e.target.closest("input")) {
+    // Copied files (e.g. from Explorer) carry no image item; read them natively.
+    // In the rule box, let text pastes through untouched.
+    const hasText = Array.from(items).some((it) => it.type === "text/plain");
+    if (!e.target.closest("input") || !hasText) {
       const ok = await handlePaste();
       if (ok) e.preventDefault();
     }
