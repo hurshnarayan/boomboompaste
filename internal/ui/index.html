@@ -21,6 +21,14 @@
           </span>
         </div>
 
+        <div class="peek-attention hidden" id="peekAttention">
+          <span class="peek-attn-dot" aria-hidden="true"></span>
+          <span class="peek-attn-text" id="peekAttnText">Attention needed</span>
+          <span class="thinking-dots attention" aria-hidden="true">
+            <i></i><i></i><i></i>
+          </span>
+        </div>
+
         <div class="peek-done hidden" id="peekDone">
           <div class="peek-done-top">
             <span class="peek-done-badge" id="peekDoneBadge">
@@ -202,7 +210,7 @@
             </button>
           </div>
 
-          <span class="footer-status" id="footerStatus">Ready</span>
+          <span class="footer-status" id="footerStatus"></span>
 
           <div class="bottom-right">
             <button type="button" class="corner-chip" id="btnPresets">

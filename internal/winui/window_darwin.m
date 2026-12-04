@@ -230,11 +230,15 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 	}
 	self.expanded = open;
 	if (open) {
+		// Use NSPopUpMenuWindowLevel while open so top-edge HUD buttons inside
+		// the 0..37px menu bar band still receive clicks ahead of WindowServer.
+		[self.panel setLevel:NSPopUpMenuWindowLevel];
 		[self.panel orderFrontRegardless];
 		[self applyClickThrough:NO];
 	} else {
 		[self applyClickThrough:YES];
 		[self setPasteHotKeyActive:NO];
+		[self.panel setLevel:NSStatusWindowLevel];
 	}
 	if (self.stateHandler) {
 		self.stateHandler(open ? 1 : 0);
@@ -444,7 +448,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		[panel setOpaque:NO];
 		[panel setBackgroundColor:[NSColor clearColor]];
 		[panel setHasShadow:NO];
-		[panel setLevel:NSStatusWindowLevel];
+		[panel setLevel:NSPopUpMenuWindowLevel];
 		[panel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
 		                             NSWindowCollectionBehaviorFullScreenAuxiliary |
 		                             NSWindowCollectionBehaviorStationary |

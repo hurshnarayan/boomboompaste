@@ -26,6 +26,8 @@ const state = {
   processing: false,
   bulging: false,
   bulgeTimer: null,
+  attention: false,
+  attentionTimer: null,
   splitPct: 50,
   ruleText: "200x230 20-50kb jpg",
 
@@ -58,6 +60,8 @@ const el = {
   peekThinking: document.getElementById("peekThinking"),
   peekIdlePill: document.getElementById("peekIdlePill"),
   peekThinkingLabel: document.getElementById("peekThinkingLabel"),
+  peekAttention: document.getElementById("peekAttention"),
+  peekAttnText: document.getElementById("peekAttnText"),
   peekDone: document.getElementById("peekDone"),
   peekDoneBadge: document.getElementById("peekDoneBadge"),
   peekDoneTitle: document.getElementById("peekDoneTitle"),
@@ -445,24 +449,53 @@ const slotCropCtrl = new CropController(
 
 function syncPeekVisuals() {
   const showThinking = state.processing && !state.expanded;
-  const showDone = !state.processing && state.bulging && !state.expanded;
-  const showIdle = !showThinking && !showDone;
+  const showAttention = !state.processing && state.attention && !state.expanded;
+  const showDone = !state.processing && !showAttention && state.bulging && !state.expanded;
+  const showIdle = !showThinking && !showAttention && !showDone;
 
   el.notchCard.classList.toggle("processing", state.processing);
-  el.notchCard.classList.toggle("bulging", state.bulging && !state.processing);
+  el.notchCard.classList.toggle("attention", showAttention);
+  el.notchCard.classList.toggle("bulging", showDone);
   el.peekIdlePill.classList.toggle("hidden", !showIdle);
   el.peekThinking.classList.toggle("hidden", !showThinking);
+  el.peekAttention.classList.toggle("hidden", !showAttention);
   el.peekDone.classList.toggle("hidden", !showDone);
 
   if (window.bbpSetPeekSize) {
     if (showDone) {
       window.bbpSetPeekSize(304, 58);
+    } else if (showAttention) {
+      window.bbpSetPeekSize(330, 38);
     } else if (showThinking) {
-      window.bbpSetPeekSize(276, 34);
+      window.bbpSetPeekSize(284, 34);
     } else {
       window.bbpSetPeekSize(96, 22);
     }
   }
+}
+
+function clearAttention() {
+  if (state.attentionTimer) {
+    clearTimeout(state.attentionTimer);
+    state.attentionTimer = null;
+  }
+  if (state.attention) {
+    state.attention = false;
+    syncPeekVisuals();
+  }
+}
+
+function triggerAttention(msg) {
+  clearDoneBulge();
+  clearAttention();
+  el.peekAttnText.textContent = msg || "Attention needed";
+  state.attention = true;
+  syncPeekVisuals();
+  state.attentionTimer = setTimeout(() => {
+    state.attentionTimer = null;
+    state.attention = false;
+    syncPeekVisuals();
+  }, 2800);
 }
 
 function clearDoneBulge() {
@@ -477,13 +510,14 @@ function clearDoneBulge() {
 }
 
 function triggerDoneBulge(resp) {
+  clearAttention();
   clearDoneBulge();
   if (state.expanded) return;
 
   const r = resp.result;
   el.peekDoneBadge.classList.toggle("warn", !resp.clipboardCopied);
   el.peekDoneTitle.textContent = resp.clipboardCopied ? "Copied to clipboard" : "Done — ready to copy";
-  el.peekDoneSub.textContent = `${r.outputWidth}x${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}`;
+  el.peekDoneSub.textContent = `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.elapsedMs} ms`;
 
   state.bulging = true;
   syncPeekVisuals();
@@ -503,6 +537,7 @@ window.__setNotchExpanded = function (open) {
   document.documentElement.classList.toggle("notch-open", state.expanded);
   if (state.expanded) {
     clearDoneBulge();
+    clearAttention();
     if (changed) soundCue("hover");
   }
   syncPeekVisuals();
@@ -666,15 +701,15 @@ function applyPreset(p) {
 }
 
 function syncCardDimensions() {
-  let w = 512;
-  let h = state.hasImage ? 264 : 186;
+  let w = 548;
+  let h = state.hasImage ? 286 : 198;
   if (state.studioMode) {
-    w = 820;
-    h = 536;
+    w = 840;
+    h = 552;
   } else {
-    if (!state.hasImage && !el.idleFeedback.classList.contains("hidden")) h += 30;
-    if (!el.presetsDrawer.classList.contains("hidden")) h += 42;
-    if (!el.optionsDrawer.classList.contains("hidden")) h += 76;
+    if (!state.hasImage && !el.idleFeedback.classList.contains("hidden")) h += 32;
+    if (!el.presetsDrawer.classList.contains("hidden")) h += 44;
+    if (!el.optionsDrawer.classList.contains("hidden")) h += 80;
   }
   document.documentElement.style.setProperty("--card-w", w + "px");
   document.documentElement.style.setProperty("--card-h", h + "px");
@@ -788,15 +823,24 @@ function resetSingleToInitial() {
   el.studioResultActions.classList.add("hidden");
   el.checksLine.innerHTML = "";
   el.studioChecksLine.innerHTML = "";
+  el.compareAfter.classList.add("hidden");
+  el.compareLine.classList.add("hidden");
+  el.tagBefore.classList.add("hidden");
+  el.tagAfter.classList.add("hidden");
+  el.compareProgress.classList.add("hidden");
   el.imgBefore.removeAttribute("src");
   el.imgAfter.removeAttribute("src");
   el.singleCropImg.removeAttribute("src");
   el.studioImgBefore.removeAttribute("src");
   el.studioImgAfter.removeAttribute("src");
+  el.optionsDrawer.classList.add("hidden");
+  el.btnOptions.classList.remove("active");
+  el.presetsDrawer.classList.add("hidden");
+  el.presetsToggleText.textContent = "Presets +";
 
   el.btnRunActive.textContent = "Fix";
   el.btnStudioRun.textContent = "Fix";
-  el.footerStatus.textContent = "Ready";
+  el.footerStatus.textContent = "";
   validateRuleLive();
   setSingleStage("precrop");
   syncCardDimensions();
@@ -914,8 +958,8 @@ function showSource(info) {
   el.tagBefore.classList.add("hidden");
   el.tagAfter.classList.add("hidden");
 
-  el.sourceMeta.textContent = `${info.fileName} (${info.width}x${info.height}, ${formatBytes(info.bytes)})`;
-  el.footerStatus.textContent = "Ready — click Fix";
+  el.sourceMeta.textContent = `${info.fileName} · ${info.width}×${info.height}`;
+  el.footerStatus.textContent = "";
   soundCue("drop");
   setSingleStage("precrop");
   syncCardDimensions();
@@ -932,9 +976,32 @@ function applySplit(pct) {
   el.studioCompareLine.style.left = `${clamped}%`;
 }
 
-function renderChecksInto(container, checks) {
+function formatEngineLine(r) {
+  const parts = [];
+  const note = String(r.upscaleNote || "").trim();
+  const m = note.match(/^([^\s,]+)\s+on\s+([^,·]+)/i);
+  if (m) {
+    parts.push(m[1].trim(), m[2].trim());
+  } else if (/bypassed/i.test(note)) {
+    parts.push("Fast resize");
+  } else if (/fallback/i.test(note)) {
+    parts.push("Fallback resize");
+  } else if (note) {
+    parts.push(note);
+  }
+  if (note.includes("Apple Vision Document") && !parts.some((p) => p.includes("Vision"))) {
+    parts.push("Vision Card");
+  } else if (note.includes("Apple Vision Subject Mask") && !parts.some((p) => p.includes("Vision"))) {
+    parts.push("Vision Subject");
+  }
+  parts.push(`${r.elapsedMs} ms`);
+  return parts.join(" · ");
+}
+
+function renderChecksInto(container, checks, onlyFailures = true) {
   container.innerHTML = "";
   for (const c of checks) {
+    if (onlyFailures && c.passed) continue;
     const span = document.createElement("span");
     span.className = "check-item " + (c.passed ? "pass" : "fail");
     span.textContent = c.label;
@@ -957,11 +1024,10 @@ function showResult(resp) {
   el.tagAfter.classList.remove("hidden");
   applySplit(50);
 
-  renderChecksInto(el.checksLine, r.checks);
-  renderChecksInto(el.studioChecksLine, r.checks);
+  renderChecksInto(el.checksLine, r.checks, true);
+  renderChecksInto(el.studioChecksLine, r.checks, true);
 
-  const modeNote = r.upscaled ? `Upscayl GPU (${r.upscaleNote})` : r.upscaleNote;
-  el.engineLine.textContent = `${modeNote} / ${r.elapsedMs} ms`;
+  el.engineLine.textContent = formatEngineLine(r);
   el.resultBlock.classList.remove("hidden");
   el.studioResultActions.classList.remove("hidden");
 
@@ -975,11 +1041,14 @@ function showResult(resp) {
     lbl.textContent = copied ? "Copied" : "Copy";
   });
 
-  if (copied) {
-    el.footerStatus.textContent = `Copied to clipboard — press ${pasteKey} anywhere`;
-    setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · Copied`);
+  el.footerStatus.textContent = "";
+  setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}`);
+
+  const failedCheck = (r.checks || []).find((c) => !c.passed);
+  if (failedCheck) {
+    triggerAttention(failedCheck.label);
   } else {
-    el.footerStatus.textContent = resp.clipboardError || "Done";
+    triggerDoneBulge(resp);
   }
 
   if (state.studioMode && state.studioTool === "single") {
@@ -987,8 +1056,7 @@ function showResult(resp) {
   }
   renderStudioSingle();
   syncCardDimensions();
-  soundCue("done");
-  triggerDoneBulge(resp);
+  soundCue(failedCheck ? "error" : "done");
 }
 
 async function runPostCrop() {
@@ -1079,7 +1147,8 @@ async function runProcess() {
     soundCue("error");
     const msg = err && err.message ? err.message : String(err);
     setFeedback("err", msg);
-    el.footerStatus.textContent = "Check rule";
+    el.footerStatus.textContent = "";
+    triggerAttention(msg);
     syncCardDimensions();
   } finally {
     window.__bbpProcessDone = null;
@@ -1244,19 +1313,23 @@ async function runStitchA4() {
     el.a4ResultImg.src = resp.outputPreviewUrl;
     el.a4ResultImg.classList.remove("hidden");
     el.stitchResultActions.classList.remove("hidden");
-    renderChecksInto(el.stitchChecksLine, resp.result.checks);
+    renderChecksInto(el.stitchChecksLine, resp.result.checks, true);
 
+    const r = resp.result;
     const copied = resp.clipboardCopied;
     el.btnStitchCopy.classList.toggle("primary", !copied);
     el.btnStitchCopy.classList.toggle("copied", copied);
     el.btnStitchCopyLabel.textContent = copied ? "Copied" : "Copy";
     el.stitchFeedback.classList.remove("hint", "err");
-    el.stitchFeedbackText.textContent = copied
-      ? `Stitched A4 (${resp.result.outputWidth}×${resp.result.outputHeight}) · Copied — press ${pasteKey}`
-      : resp.clipboardError || "Stitched A4 ready";
+    el.stitchFeedbackText.textContent = `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${formatEngineLine(r)}`;
 
-    soundCue("done");
-    triggerDoneBulge(resp);
+    const failedCheck = (r.checks || []).find((c) => !c.passed);
+    soundCue(failedCheck ? "error" : "done");
+    if (failedCheck) {
+      triggerAttention(failedCheck.label);
+    } else {
+      triggerDoneBulge(resp);
+    }
   } catch (err) {
     state.processing = false;
     soundCue("error");
@@ -1424,11 +1497,18 @@ function wireEvents() {
   el.btnStudioQuit.addEventListener("click", quitApp);
 
   el.btnExpandBottom.addEventListener("click", () => setStudioMode(true, "single"));
-  el.btnCropQuick.addEventListener("click", () => setStudioMode(true, "single"));
+  el.btnCropQuick.addEventListener("click", () => {
+    setStudioMode(true, "single");
+    setSingleStage("precrop");
+  });
   el.btnA4Quick.addEventListener("click", () => setStudioMode(true, "stitch"));
   el.btnCollapse.addEventListener("click", () => setStudioMode(false));
 
-  el.btnResetCompact.addEventListener("click", resetSingleToInitial);
+  el.btnResetCompact.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.btnResetCompact.addEventListener("click", (e) => {
+    e.stopPropagation();
+    resetSingleToInitial();
+  });
   el.btnResetSingle.addEventListener("click", resetSingleToInitial);
   el.btnClearStitch.addEventListener("click", resetStitchToInitial);
 
