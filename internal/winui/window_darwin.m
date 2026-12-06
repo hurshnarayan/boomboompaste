@@ -717,10 +717,9 @@ void bbpMinimizeWindow(void *winPtr) {
 	bbpNotchSetExpanded(winPtr, 0);
 }
 
-char *bbpPickOpenImageFile(void *winPtr) {
-	(void)winPtr;
+static char *bbpRunSaveOrOpenPanel(NSSavePanel * (^createPanel)(void)) {
 	__block char *selected = NULL;
-	void (^prepareAndConfigure)(NSOpenPanel *panel) = ^(NSOpenPanel *panel) {
+	void (^prepareState)(void) = ^{
 		if (gDelegate) {
 			gDelegate.modalOpen = YES;
 			gDelegate.startupUntil = nil;
@@ -728,22 +727,13 @@ char *bbpPickOpenImageFile(void *winPtr) {
 			[gDelegate setExpandedState:NO];
 		}
 		[NSApp activateIgnoringOtherApps:YES];
-		[panel setTitle:@"Select Image"];
-		[panel setCanChooseFiles:YES];
-		[panel setCanChooseDirectories:NO];
-		[panel setAllowsMultipleSelection:NO];
-		if (@available(macOS 11.0, *)) {
-			NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:
-				UTTypeJPEG, UTTypePNG, UTTypeGIF, UTTypeBMP, UTTypeWebP, nil];
-			[panel setAllowedContentTypes:types];
-		}
 	};
 
 	if ([NSThread isMainThread]) {
-		NSOpenPanel *panel = [NSOpenPanel openPanel];
-		prepareAndConfigure(panel);
+		prepareState();
+		NSSavePanel *panel = createPanel();
 		if ([panel runModal] == NSModalResponseOK) {
-			NSURL *url = [[panel URLs] firstObject];
+			NSURL *url = [panel URL];
 			if (url && [url path]) {
 				selected = strdup([[url path] UTF8String]);
 			}
@@ -754,11 +744,11 @@ char *bbpPickOpenImageFile(void *winPtr) {
 
 	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
 	dispatch_async(dispatch_get_main_queue(), ^{
-		NSOpenPanel *panel = [NSOpenPanel openPanel];
-		prepareAndConfigure(panel);
+		prepareState();
+		NSSavePanel *panel = createPanel();
 		[panel beginWithCompletionHandler:^(NSModalResponse result) {
 			if (result == NSModalResponseOK) {
-				NSURL *url = [[panel URLs] firstObject];
+				NSURL *url = [panel URL];
 				if (url && [url path]) {
 					selected = strdup([[url path] UTF8String]);
 				}
@@ -771,18 +761,28 @@ char *bbpPickOpenImageFile(void *winPtr) {
 	return selected;
 }
 
+char *bbpPickOpenImageFile(void *winPtr) {
+	(void)winPtr;
+	return bbpRunSaveOrOpenPanel(^NSSavePanel *{
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		[panel setTitle:@"Select Image"];
+		[panel setCanChooseFiles:YES];
+		[panel setCanChooseDirectories:NO];
+		[panel setAllowsMultipleSelection:NO];
+		if (@available(macOS 11.0, *)) {
+			NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:
+				UTTypeJPEG, UTTypePNG, UTTypeGIF, UTTypeBMP, UTTypeWebP, nil];
+			[panel setAllowedContentTypes:types];
+		}
+		return panel;
+	});
+}
+
 char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *ext) {
 	(void)winPtr;
 	NSString *nameStr = suggestedName ? [NSString stringWithUTF8String:suggestedName] : @"";
 	NSString *extStr = ext ? [[NSString stringWithUTF8String:ext] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] : @"";
-	__block char *selected = NULL;
-	bbpRunOnMainSync(^{
-		if (gDelegate) {
-			gDelegate.modalOpen = YES;
-			gDelegate.startupUntil = nil;
-			[gDelegate setExpandedState:NO];
-		}
-		[NSApp activateIgnoringOtherApps:YES];
+	return bbpRunSaveOrOpenPanel(^NSSavePanel *{
 		NSSavePanel *panel = [NSSavePanel savePanel];
 		[panel setTitle:@"Save Processed Image"];
 		if ([nameStr length] > 0) {
@@ -796,13 +796,6 @@ char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *
 				}
 			}
 		}
-		if ([panel runModal] == NSModalResponseOK) {
-			NSURL *url = [panel URL];
-			if (url && [url path]) {
-				selected = strdup([[url path] UTF8String]);
-			}
-		}
-		if (gDelegate) gDelegate.modalOpen = NO;
+		return panel;
 	});
-	return selected;
 }

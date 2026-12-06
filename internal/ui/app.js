@@ -1431,15 +1431,52 @@ async function handleCopyAgain(btn, lbl) {
   }
 }
 
-async function handleSaveAs() {
+async function flushForSystemDialog(actionFn, onDone, reopenAfter = true) {
+  if (state.pickingFile) return;
+  state.pickingFile = true;
   try {
-    const saved = await window.bbpSaveAs();
-    el.footerStatus.textContent = "Saved to " + saved;
-    soundCue("copy");
+    const wasExpanded = state.expanded;
+    window.__setNotchExpanded(false);
+    await window.bbpSetExpanded(false).catch(() => {});
+    if (wasExpanded) {
+      await waitForCollapseFlush();
+    }
+    const res = await actionFn();
+    if (onDone) onDone(res);
+    if (reopenAfter) {
+      await window.bbpSetExpanded(true).catch(() => {});
+    }
   } catch (_) {
+    if (reopenAfter && (state.studioMode || state.pinned)) {
+      await window.bbpSetExpanded(true).catch(() => {});
+    }
   } finally {
-    updateInteractionLock();
+    state.pickingFile = false;
+    if (reopenAfter) {
+      updateInteractionLock();
+    } else {
+      window.bbpSetInteractionLock(false);
+    }
   }
+}
+
+async function handleSaveAs() {
+  await flushForSystemDialog(
+    () => window.bbpSaveAs(),
+    (saved) => {
+      el.footerStatus.textContent = "Saved to " + saved;
+      soundCue("copy");
+    },
+    true,
+  );
+}
+
+async function handleRevealOutput() {
+  await flushForSystemDialog(
+    () => window.bbpRevealOutput(),
+    null,
+    false,
+  );
 }
 
 function waitForCollapseFlush() {
@@ -1462,26 +1499,7 @@ function waitForCollapseFlush() {
 }
 
 async function runFilePicker(pickFn, onPicked) {
-  if (state.pickingFile) return;
-  state.pickingFile = true;
-  try {
-    const wasExpanded = state.expanded;
-    window.__setNotchExpanded(false);
-    await window.bbpSetExpanded(false).catch(() => {});
-    if (wasExpanded) {
-      await waitForCollapseFlush();
-    }
-    const info = await pickFn();
-    onPicked(info);
-    await window.bbpSetExpanded(true).catch(() => {});
-  } catch (_) {
-    if (state.studioMode || state.pinned) {
-      await window.bbpSetExpanded(true).catch(() => {});
-    }
-  } finally {
-    state.pickingFile = false;
-    updateInteractionLock();
-  }
+  return flushForSystemDialog(pickFn, onPicked, true);
 }
 
 function wireSlotEvents(slot, cardEl, dropEl, pickBtn, pasteBtn, rotBtn, cropBtn) {
@@ -1817,7 +1835,7 @@ function wireEvents() {
   el.btnStitchCopy.addEventListener("click", () => handleCopyAgain(el.btnStitchCopy, el.btnStitchCopyLabel));
   [el.btnSave, el.btnStudioSave, el.btnStitchSave].forEach((b) => b.addEventListener("click", handleSaveAs));
   [el.btnReveal, el.btnStudioReveal, el.btnStitchReveal].forEach((b) => {
-    b.addEventListener("click", () => window.bbpRevealOutput().catch(() => {}));
+    b.addEventListener("click", handleRevealOutput);
   });
 
   // Stitch A4 controls

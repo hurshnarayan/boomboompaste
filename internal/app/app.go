@@ -612,8 +612,8 @@ func (a *App) SaveAs() (string, error) {
 	var hwnd unsafe.Pointer
 	if w != nil {
 		hwnd = w.HWND()
-		w.SetLocked(true)
-		defer w.SetLocked(false)
+		w.SetLocked(false)
+		w.SetExpanded(false)
 	}
 	suggested := filepath.Base(res.OutputPath)
 	dest, ok := winui.PickSaveImageFile(hwnd, suggested, res.OutputFormat)
