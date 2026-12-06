@@ -14,6 +14,9 @@ import (
 	"testing"
 
 	xdraw "golang.org/x/image/draw"
+
+	"boomboompaste/internal/rules"
+	"boomboompaste/internal/upscayl"
 )
 
 func makeNoisyTestPNG(w, h int) []byte {
@@ -334,4 +337,135 @@ func TestStitchA4StripBG(t *testing.T) {
 	if r>>8 < 245 || g>>8 < 245 || b>>8 < 245 {
 		t.Fatalf("expected clean white sheet near (100,100), got rgb(%d,%d,%d)", r>>8, g>>8, b>>8)
 	}
+}
+
+func TestPostCropKeepsExplicitTargetFromMaster(t *testing.T) {
+	proc := NewProcessor(nil, t.TempDir())
+	src := makeNoisyTestPNG(1000, 1000)
+
+	res, err := proc.Process(context.Background(), Request{
+		InputBytes:  src,
+		FileName:    "portrait.png",
+		RuleText:    "200x230 20-50kb jpg",
+		UpscaleMode: "off",
+	})
+	if err != nil {
+		t.Fatalf("Process failed: %v", err)
+	}
+	if res.MasterImage == nil || res.MasterImage.Bounds().Dx() < 800 {
+		t.Fatalf("expected high-res MasterImage cached, got %v", res.MasterImage)
+	}
+
+	// Post-crop a 50% sub-region while keeping the 200x230 target rule:
+	// must resize cleanly from MasterImage back to 200x230 instead of shrinking to 100x115.
+	postRes, err := proc.CropPost(res, NormRect{X: 0.2, Y: 0.1, W: 0.5, H: 0.5}, "200x230 20-50kb jpg")
+	if err != nil {
+		t.Fatalf("CropPost failed: %v", err)
+	}
+	if postRes.OutputWidth != 200 || postRes.OutputHeight != 230 {
+		t.Fatalf("post-crop dims = %dx%d, want 200x230", postRes.OutputWidth, postRes.OutputHeight)
+	}
+	if !postRes.AllPassed {
+		t.Fatalf("expected AllPassed=true, checks=%+v", postRes.Checks)
+	}
+}
+
+func TestShouldEnhancePreparedPolicy(t *testing.T) {
+	// Standard 1080p image or crop -> must enhance in auto mode.
+	smallCrop := image.NewRGBA(image.Rect(0, 0, 600, 700))
+	specAuto, _ := rules.Parse("200x230 <=50kb jpg")
+	if ok, note := shouldEnhancePrepared(specAuto, smallCrop, 200, 230); !ok {
+		t.Fatalf("expected small/medium crop to enhance in auto mode, got skip: %s", note)
+	}
+
+	// Massive (>2000px) ultra-sharp image shrunk >2x -> auto bypasses; always runs.
+	// Crisp 32px geometric blocks stay razor-sharp in detail analysis (detailFraction=1.0).
+	sharpBig := image.NewRGBA(image.Rect(0, 0, 2400, 2400))
+	for y := 0; y < 2400; y++ {
+		for x := 0; x < 2400; x++ {
+			if ((x/32)^(y/32))&1 == 0 {
+				sharpBig.SetRGBA(x, y, color.RGBA{255, 255, 255, 255})
+			} else {
+				sharpBig.SetRGBA(x, y, color.RGBA{0, 0, 0, 255})
+			}
+		}
+	}
+	if ok, _ := shouldEnhancePrepared(specAuto, sharpBig, 200, 230); ok {
+		t.Fatal("expected >2000px ultra-sharp image downscaled >2x to bypass in auto mode")
+	}
+	specAlways := specAuto
+	specAlways.UpscaleMode = "always"
+	if ok, _ := shouldEnhancePrepared(specAlways, sharpBig, 200, 230); !ok {
+		t.Fatal("expected UpscaleMode=always to enhance even >2000px sharp image")
+	}
+}
+
+func TestScreenshotPipelineWithGPU(t *testing.T) {
+	sample := os.Getenv("BBP_E2E_SCREENSHOT")
+	if sample == "" {
+		t.Skip("set BBP_E2E_SCREENSHOT to run live GPU screenshot verification")
+	}
+	data, err := os.ReadFile(sample)
+	if err != nil {
+		t.Fatalf("read sample: %v", err)
+	}
+	outDir := os.Getenv("BBP_TEST_OUTDIR")
+	if outDir == "" {
+		outDir = t.TempDir()
+	}
+
+	runner := upscayl.NewRunner()
+	if err := runner.EnsureReady(); err != nil {
+		t.Fatalf("EnsureReady: %v", err)
+	}
+	proc := NewProcessor(runner, outDir)
+
+	// 1. Tiny tilted card crop ("Probability Scribe") -> 200x230 20-50kb jpg
+	probRes, err := proc.Process(context.Background(), Request{
+		InputBytes: data,
+		FileName:   "prob.jpg",
+		RuleText:   "200x230 20-50kb jpg",
+		PreCrop:    &NormRect{X: 535.0 / 1920, Y: 90.0 / 1080, W: 145.0 / 1920, H: 105.0 / 1080},
+	})
+	if err != nil {
+		t.Fatalf("prob crop failed: %v", err)
+	}
+	t.Logf("prob_200x230: %dx%d %dB Q=%d upscaled=%v (%s) master=%v elapsed=%dms path=%s",
+		probRes.OutputWidth, probRes.OutputHeight, probRes.OutputBytes, probRes.QualityUsed,
+		probRes.Upscaled, probRes.UpscaleNote, probRes.MasterImage.Bounds().Size(), probRes.ElapsedMs, probRes.OutputPath)
+
+	// 2. Center window crop ("Circular Queue") -> 400x260 <=80kb jpg + Post-Crop zoom into button
+	cqRes, err := proc.Process(context.Background(), Request{
+		InputBytes: data,
+		FileName:   "cq.jpg",
+		RuleText:   "400x260 <=80kb jpg",
+		PreCrop:    &NormRect{X: 785.0 / 1920, Y: 110.0 / 1080, W: 350.0 / 1920, H: 225.0 / 1080},
+	})
+	if err != nil {
+		t.Fatalf("cq crop failed: %v", err)
+	}
+	t.Logf("cq_400x260: %dx%d %dB Q=%d upscaled=%v (%s) master=%v elapsed=%dms path=%s",
+		cqRes.OutputWidth, cqRes.OutputHeight, cqRes.OutputBytes, cqRes.QualityUsed,
+		cqRes.Upscaled, cqRes.UpscaleNote, cqRes.MasterImage.Bounds().Size(), cqRes.ElapsedMs, cqRes.OutputPath)
+
+	postRes, err := proc.CropPost(cqRes, NormRect{X: 0.02, Y: 0.72, W: 0.56, H: 0.25}, "260x80 <=60kb jpg")
+	if err != nil {
+		t.Fatalf("cq post-crop failed: %v", err)
+	}
+	t.Logf("cq_postcrop: %dx%d %dB Q=%d upscaled=%v (%s) master=%v elapsed=%dms path=%s",
+		postRes.OutputWidth, postRes.OutputHeight, postRes.OutputBytes, postRes.QualityUsed,
+		postRes.Upscaled, postRes.UpscaleNote, postRes.MasterImage.Bounds().Size(), postRes.ElapsedMs, postRes.OutputPath)
+
+	// 3. Full uncropped screenshot -> 600x340 <=150kb jpg
+	fullRes, err := proc.Process(context.Background(), Request{
+		InputBytes: data,
+		FileName:   "full.jpg",
+		RuleText:   "600x340 <=150kb jpg",
+	})
+	if err != nil {
+		t.Fatalf("full screenshot failed: %v", err)
+	}
+	t.Logf("full_600x340: %dx%d %dB Q=%d upscaled=%v (%s) master=%v elapsed=%dms path=%s",
+		fullRes.OutputWidth, fullRes.OutputHeight, fullRes.OutputBytes, fullRes.QualityUsed,
+		fullRes.Upscaled, fullRes.UpscaleNote, fullRes.MasterImage.Bounds().Size(), fullRes.ElapsedMs, fullRes.OutputPath)
 }

@@ -28,6 +28,7 @@ func (b *webviewBridge) SetPeekDimensions(w int, h int)   { b.notch.SetPeekDimen
 func (b *webviewBridge) SetPinned(pinned bool)            { b.notch.SetPinned(pinned) }
 func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(locked) }
 func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
+func (b *webviewBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
 func (b *webviewBridge) Eval(js string)                   { b.wv.Dispatch(func() { b.wv.Eval(js) }) }
 
 func main() {
@@ -115,4 +116,5 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpSetPeekSize", a.SetPeekSize)
 	_ = w.Bind("bbpSetInteractionLock", a.SetInteractionLock)
 	_ = w.Bind("bbpSetExpanded", a.SetExpanded)
+	_ = w.Bind("bbpSetOverlayInteractive", a.SetOverlayInteractive)
 }

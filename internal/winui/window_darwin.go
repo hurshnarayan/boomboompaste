@@ -182,6 +182,13 @@ func (nc *NotchController) SetExpanded(open bool) {
 	}
 	C.bbpNotchSetExpanded(nc.ptr, C.int(v))
 }
+func (nc *NotchController) SetOverlayInteractive(active bool) {
+	v := 0
+	if active {
+		v = 1
+	}
+	C.bbpNotchSetOverlayInteractive(nc.ptr, C.int(v))
+}
 
 func StyleNotchCanvas(_ unsafe.Pointer, _ int, _ int) {}
 func StartDrag(hwnd unsafe.Pointer)                    { C.bbpStartDrag(hwnd) }

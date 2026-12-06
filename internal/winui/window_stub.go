@@ -16,6 +16,7 @@ func (nc *NotchController) SetPeekDimensions(_ int, _ int) {}
 func (nc *NotchController) SetPinned(_ bool)               {}
 func (nc *NotchController) SetLocked(_ bool)               {}
 func (nc *NotchController) SetExpanded(_ bool)             {}
+func (nc *NotchController) SetOverlayInteractive(_ bool)   {}
 
 func StyleNotchCanvas(_ unsafe.Pointer, _ int, _ int)              {}
 func StartDrag(_ unsafe.Pointer)                                     {}

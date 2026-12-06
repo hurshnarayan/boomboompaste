@@ -19,9 +19,15 @@ const state = {
   pinned: false,
   upscaleMode: "auto",
   fitMode: "cover",
+  modelId: "ultrasharp-4x",
+  ttaMode: "off",
   soundEnabled: "on",
   removeBG: "off",
+  modelModalOpen: false,
+  guideOpen: false,
+  guideOpenedOptions: false,
   loading: false,
+  pickingFile: false,
   waitingForInput: false,
   processing: false,
   bulging: false,
@@ -110,7 +116,23 @@ const el = {
   presetsDrawer: document.getElementById("presetsDrawer"),
   presetRow: document.getElementById("presetRow"),
   optionsDrawer: document.getElementById("optionsDrawer"),
-  modelSelect: document.getElementById("modelSelect"),
+  btnModelCompact: document.getElementById("btnModelCompact"),
+  modelLabelCompact: document.getElementById("modelLabelCompact"),
+  btnGuideCompact: document.getElementById("btnGuideCompact"),
+  btnGuideStudio: document.getElementById("btnGuideStudio"),
+  btnModelStudio: document.getElementById("btnModelStudio"),
+  modelLabelStudio: document.getElementById("modelLabelStudio"),
+  modelBadgeStudio: document.getElementById("modelBadgeStudio"),
+  modelMetaStudio: document.getElementById("modelMetaStudio"),
+  studioTTARow: document.getElementById("studioTTARow"),
+  modelModal: document.getElementById("modelModal"),
+  modelModalList: document.getElementById("modelModalList"),
+  btnCloseModelModal: document.getElementById("btnCloseModelModal"),
+  guideOverlay: document.getElementById("guideOverlay"),
+  guideSvg: document.getElementById("guideSvg"),
+  guidePaths: document.getElementById("guidePaths"),
+  guideCards: document.getElementById("guideCards"),
+  btnCloseGuide: document.getElementById("btnCloseGuide"),
 
   btnPaste: document.getElementById("btnPaste"),
   btnA4Quick: document.getElementById("btnA4Quick"),
@@ -121,9 +143,12 @@ const el = {
 
   // Studio UI
   studioBody: document.getElementById("studioBody"),
+  studioTopBar: document.getElementById("studioTopBar"),
   studioDragSidebar: document.getElementById("studioDragSidebar"),
   studioDragHeader: document.getElementById("studioDragHeader"),
   stitchDragHeader: document.getElementById("stitchDragHeader"),
+  btnStudioTopPick: document.getElementById("btnStudioTopPick"),
+  btnStudioTopPaste: document.getElementById("btnStudioTopPaste"),
   btnStudioPin: document.getElementById("btnStudioPin"),
   btnCollapse: document.getElementById("btnCollapse"),
   btnStudioSound: document.getElementById("btnStudioSound"),
@@ -557,6 +582,8 @@ function setPinned(next, syncNative = true) {
 }
 
 window.__bbpDismiss = function (force) {
+  if (state.modelModalOpen) openModelModal(false);
+  if (state.guideOpen) openGuide(false);
   state.waitingForInput = false;
   state.loading = false;
   const tag = document.activeElement?.tagName;
@@ -705,11 +732,11 @@ function syncCardDimensions() {
   let h = state.hasImage ? 286 : 198;
   if (state.studioMode) {
     w = 840;
-    h = 552;
+    h = 596;
   } else {
     if (!state.hasImage && !el.idleFeedback.classList.contains("hidden")) h += 32;
     if (!el.presetsDrawer.classList.contains("hidden")) h += 44;
-    if (!el.optionsDrawer.classList.contains("hidden")) h += 80;
+    if (!el.optionsDrawer.classList.contains("hidden")) h += 92;
   }
   document.documentElement.style.setProperty("--card-w", w + "px");
   document.documentElement.style.setProperty("--card-h", h + "px");
@@ -738,6 +765,7 @@ function setStudioTool(tool) {
 function setStudioMode(open, tool) {
   state.studioMode = !!open;
   el.notchCard.classList.toggle("studio-mode", state.studioMode);
+  document.documentElement.classList.toggle("studio-open", state.studioMode);
   el.studioBody.classList.toggle("hidden", !state.studioMode);
   if (state.studioMode) {
     if (tool) state.studioTool = tool;
@@ -979,7 +1007,7 @@ function applySplit(pct) {
 function formatEngineLine(r) {
   const parts = [];
   const note = String(r.upscaleNote || "").trim();
-  const m = note.match(/^([^\s,]+)\s+on\s+([^,·]+)/i);
+  const m = note.match(/^([^,]+?)\s+on\s+([^,·]+)/i);
   if (m) {
     parts.push(m[1].trim(), m[2].trim());
   } else if (/bypassed/i.test(note)) {
@@ -1128,7 +1156,8 @@ async function runProcess() {
       window
         .bbpStartProcess({
           ruleText: state.ruleText,
-          modelId: el.modelSelect.value,
+          modelId: state.modelId,
+          ttaMode: state.ttaMode === "on",
           upscaleMode: state.upscaleMode,
           fitMode: state.fitMode,
           focusX: 0.5,
@@ -1299,7 +1328,8 @@ async function runStitchA4() {
           backRotate: state.stitch.backRotate,
           layout: state.stitch.layout,
           ruleText: state.stitch.ruleText,
-          modelId: el.modelSelect.value,
+          modelId: state.modelId,
+          ttaMode: state.ttaMode === "on",
           upscaleMode: state.upscaleMode,
           cardScale: state.stitch.cardScale,
           border: state.stitch.border,
@@ -1412,16 +1442,50 @@ async function handleSaveAs() {
   }
 }
 
-function wireSlotEvents(slot, cardEl, dropEl, pickBtn, pasteBtn, rotBtn, cropBtn) {
-  const pickSlot = async () => {
-    try {
-      const info = await window.bbpPickSlotFile(slot);
-      updateSlotUI(slot, info);
-    } catch (_) {
-    } finally {
-      updateInteractionLock();
+function waitForCollapseFlush() {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      el.notchCard.removeEventListener("transitionend", onEnd);
+      resolve();
+    };
+    const onEnd = (e) => {
+      if (e.target === el.notchCard && (e.propertyName === "width" || e.propertyName === "height")) {
+        finish();
+      }
+    };
+    el.notchCard.addEventListener("transitionend", onEnd);
+    setTimeout(finish, 410);
+  });
+}
+
+async function runFilePicker(pickFn, onPicked) {
+  if (state.pickingFile) return;
+  state.pickingFile = true;
+  try {
+    const wasExpanded = state.expanded;
+    window.__setNotchExpanded(false);
+    await window.bbpSetExpanded(false).catch(() => {});
+    if (wasExpanded) {
+      await waitForCollapseFlush();
     }
-  };
+    const info = await pickFn();
+    onPicked(info);
+    await window.bbpSetExpanded(true).catch(() => {});
+  } catch (_) {
+    if (state.studioMode || state.pinned) {
+      await window.bbpSetExpanded(true).catch(() => {});
+    }
+  } finally {
+    state.pickingFile = false;
+    updateInteractionLock();
+  }
+}
+
+function wireSlotEvents(slot, cardEl, dropEl, pickBtn, pasteBtn, rotBtn, cropBtn) {
+  const pickSlot = () => runFilePicker(() => window.bbpPickSlotFile(slot), (info) => updateSlotUI(slot, info));
   pickBtn.addEventListener("click", pickSlot);
   dropEl.addEventListener("click", pickSlot);
   pasteBtn.addEventListener("click", async () => {
@@ -1468,7 +1532,8 @@ function wireSlotEvents(slot, cardEl, dropEl, pickBtn, pasteBtn, rotBtn, cropBtn
 }
 
 function wireEvents() {
-  [el.dragBar, el.studioDragSidebar, el.studioDragHeader, el.stitchDragHeader].forEach((bar) => {
+  [el.dragBar, el.studioTopBar, el.studioDragSidebar, el.studioDragHeader, el.stitchDragHeader].forEach((bar) => {
+    if (!bar) return;
     bar.addEventListener("mousedown", (e) => {
       if (e.target.closest("button, input, select")) {
         e.stopPropagation();
@@ -1543,17 +1608,10 @@ function wireEvents() {
     syncCardDimensions();
   });
 
-  const openPicker = async () => {
-    try {
-      const info = await window.bbpPickFile();
-      showSource(info);
-    } catch (_) {
-    } finally {
-      updateInteractionLock();
-    }
-  };
+  const openPicker = () => runFilePicker(() => window.bbpPickFile(), showSource);
   el.btnPick.addEventListener("click", openPicker);
   el.btnStudioPick.addEventListener("click", openPicker);
+  if (el.btnStudioTopPick) el.btnStudioTopPick.addEventListener("click", openPicker);
 
   const pasteAction = async () => {
     if (state.studioMode && state.studioTool === "stitch") {
@@ -1574,6 +1632,7 @@ function wireEvents() {
   window.__bbpHotkeyPaste = pasteAction;
   el.btnPaste.addEventListener("click", pasteAction);
   el.btnStudioPaste.addEventListener("click", pasteAction);
+  if (el.btnStudioTopPaste) el.btnStudioTopPaste.addEventListener("click", pasteAction);
 
   ["dragenter", "dragover"].forEach((ev) => {
     document.addEventListener(ev, (e) => {
@@ -1606,9 +1665,21 @@ function wireEvents() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && state.expanded) {
-      e.preventDefault();
-      window.__bbpDismiss(true);
+    if (e.key === "Escape") {
+      if (state.modelModalOpen) {
+        e.preventDefault();
+        openModelModal(false);
+        return;
+      }
+      if (state.guideOpen) {
+        e.preventDefault();
+        openGuide(false);
+        return;
+      }
+      if (state.expanded) {
+        e.preventDefault();
+        window.__bbpDismiss(true);
+      }
     }
   });
 
@@ -1710,6 +1781,8 @@ function wireEvents() {
         if (key === "soundEnabled") {
           syncSoundButtons();
           if (val === "on") soundCue("copy");
+        } else if (key === "ttaMode") {
+          syncModelUI();
         }
       });
     });
@@ -1808,10 +1881,423 @@ function wireEvents() {
     else state.stitch.frontCrop = DEFAULT_CROP();
     slotCropCtrl.setRect(DEFAULT_CROP());
   });
-  el.btnSlotCropDone.addEventListener("click", () => {
-    state.stitch.editingSlot = null;
-    el.slotCropOverlay.classList.add("hidden");
+  if (el.btnModelCompact) el.btnModelCompact.addEventListener("click", () => openModelModal(true));
+  if (el.btnModelStudio) el.btnModelStudio.addEventListener("click", () => openModelModal(true));
+  if (el.btnCloseModelModal) el.btnCloseModelModal.addEventListener("click", () => openModelModal(false));
+  if (el.modelModal) {
+    el.modelModal.addEventListener("click", (e) => {
+      if (e.target === el.modelModal) openModelModal(false);
+    });
+  }
+
+  if (el.btnGuideCompact) el.btnGuideCompact.addEventListener("click", () => openGuide(!state.guideOpen));
+  if (el.btnGuideStudio) el.btnGuideStudio.addEventListener("click", () => openGuide(!state.guideOpen));
+  if (el.btnCloseGuide) el.btnCloseGuide.addEventListener("click", () => openGuide(false));
+  if (el.guideOverlay) {
+    el.guideOverlay.addEventListener("click", (e) => {
+      if (!e.target.closest(".guide-card, .guide-banner")) {
+        openGuide(false);
+      }
+    });
+  }
+  window.addEventListener("resize", () => {
+    if (state.guideOpen) renderGuideAnnotations();
   });
+}
+
+function getSelectedModel() {
+  return state.models.find((m) => m.id === state.modelId) || state.models[0] || {
+    id: "ultrasharp-4x",
+    label: "UltraSharp 4x",
+    badge: "Best Crisp",
+    speedNote: "~0.9s / crop",
+  };
+}
+
+function syncModelUI() {
+  const m = getSelectedModel();
+  state.modelId = m.id;
+  if (el.modelLabelCompact) el.modelLabelCompact.textContent = m.label;
+  if (el.modelLabelStudio) el.modelLabelStudio.textContent = m.label;
+  if (el.modelBadgeStudio) el.modelBadgeStudio.textContent = m.badge || "4x";
+  if (el.modelMetaStudio) {
+    const ttaSuffix = state.ttaMode === "on" ? " · TTA 8×" : "";
+    el.modelMetaStudio.textContent = `${m.speedNote || "4x GPU"}${ttaSuffix}`;
+  }
+  renderModelModalList();
+}
+
+function renderModelModalList() {
+  if (!el.modelModalList) return;
+  el.modelModalList.innerHTML = "";
+  for (const m of state.models) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "model-option-card" + (m.id === state.modelId ? " active" : "");
+
+    const head = document.createElement("div");
+    head.className = "model-card-head";
+    const titleRow = document.createElement("div");
+    titleRow.className = "model-card-title-row";
+    const nameEl = document.createElement("span");
+    nameEl.className = "model-card-name";
+    nameEl.textContent = m.label;
+    titleRow.appendChild(nameEl);
+
+    const badge = document.createElement("span");
+    badge.className = "model-card-badge" + (m.recommended ? " recommended" : "");
+    badge.textContent = m.badge || "4x";
+    head.appendChild(titleRow);
+    head.appendChild(badge);
+    btn.appendChild(head);
+
+    if (m.description) {
+      const desc = document.createElement("p");
+      desc.className = "model-card-desc";
+      desc.textContent = m.description;
+      btn.appendChild(desc);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "model-card-meta";
+    if (m.speedNote) {
+      const sChip = document.createElement("span");
+      sChip.className = "model-chip speed";
+      sChip.textContent = m.speedNote;
+      meta.appendChild(sChip);
+    }
+    if (m.bestFor) {
+      const bChip = document.createElement("span");
+      bChip.className = "model-chip";
+      bChip.textContent = m.bestFor;
+      meta.appendChild(bChip);
+    }
+    btn.appendChild(meta);
+
+    if (m.constraint) {
+      const cEl = document.createElement("div");
+      cEl.className = "model-card-constraint";
+      cEl.textContent = "Constraint: " + m.constraint;
+      btn.appendChild(cEl);
+    }
+
+    btn.addEventListener("click", () => {
+      state.modelId = m.id;
+      syncModelUI();
+      soundCue("copy");
+      openModelModal(false);
+    });
+    el.modelModalList.appendChild(btn);
+  }
+}
+
+function syncOverlayInteractive() {
+  if (window.bbpSetOverlayInteractive) {
+    window.bbpSetOverlayInteractive(Boolean(state.modelModalOpen || state.guideOpen)).catch(() => {});
+  }
+}
+
+function openModelModal(open) {
+  const next = !!open;
+  if (next && state.guideOpen) {
+    openGuide(false);
+  }
+  state.modelModalOpen = next;
+  if (el.modelModal) {
+    el.modelModal.classList.toggle("hidden", !next);
+  }
+  if (next) renderModelModalList();
+  syncOverlayInteractive();
+}
+
+function openGuide(open) {
+  const next = !!open;
+  if (next && state.modelModalOpen) {
+    openModelModal(false);
+  }
+  state.guideOpen = next;
+  if (el.guideOverlay) {
+    el.guideOverlay.classList.toggle("hidden", !next);
+    el.guideOverlay.setAttribute("aria-hidden", next ? "false" : "true");
+  }
+  if (next) {
+    if (!state.studioMode && el.optionsDrawer.classList.contains("hidden")) {
+      state.guideOpenedOptions = true;
+      el.optionsDrawer.classList.remove("hidden");
+      el.btnOptions.classList.add("active");
+      el.presetsDrawer.classList.add("hidden");
+      el.presetsToggleText.textContent = "Presets +";
+      syncCardDimensions();
+      setTimeout(() => {
+        if (state.guideOpen) renderGuideAnnotations();
+      }, 390);
+    }
+    requestAnimationFrame(() => renderGuideAnnotations());
+  } else if (state.guideOpenedOptions) {
+    state.guideOpenedOptions = false;
+    el.optionsDrawer.classList.add("hidden");
+    el.btnOptions.classList.remove("active");
+    syncCardDimensions();
+  }
+  syncOverlayInteractive();
+}
+
+function getGuideAnnotations() {
+  if (state.studioMode) {
+    const ruleTarget = state.studioTool === "stitch" ? el.stitchRuleWrap : el.studioRuleWrap;
+    const stageTarget =
+      state.studioTool === "stitch"
+        ? el.stitchLayoutGroup
+        : !el.singleStageTabs.classList.contains("hidden")
+          ? el.singleStageTabs
+          : el.paneSingle.querySelector(".studio-header-right");
+    return [
+      {
+        title: "7 AI Models + Constraints",
+        tag: "UltraSharp default",
+        body: "Pick from all 7 Upscayl GPU models. UltraSharp (~0.9s/crop) gives sharpest text/IDs; Lite (~0.25s) is fastest.",
+        target: el.btnModelStudio,
+        side: "left",
+        slot: 0,
+        tilt: -1.4,
+        actionLabel: "Open 7 Models →",
+        onAction: () => openModelModal(true),
+      },
+      {
+        title: "TTA 8× Anti-Artifact",
+        tag: "5–8× slower",
+        warn: true,
+        body: "Runs 8 flipped/rotated GPU passes and averages them for ultra-clean text. Trade-off: takes 5–8× longer.",
+        target: el.studioTTARow,
+        side: "left",
+        slot: 1,
+        tilt: 1.1,
+        actionLabel: "Toggle TTA →",
+        onAction: () => {
+          const next = state.ttaMode === "on" ? "off" : "on";
+          document.querySelector(`.seg-group[data-group="ttaMode"] .seg-btn[data-val="${next}"]`)?.click();
+        },
+      },
+      {
+        title: "A4 Front + Back Stitch",
+        tag: "White A4 PDF/JPG",
+        body: "Drop front & back ID cards, auto-strip background with Apple Vision, and align onto white A4.",
+        target: el.navStitch,
+        side: "left",
+        slot: 2,
+        tilt: -0.9,
+        actionLabel: "Switch to A4 →",
+        onAction: () => setStudioTool("stitch"),
+      },
+      {
+        title: "Lossless AI Master Crop",
+        tag: "Zero double-JPEG",
+        body: "Pre-Crop enhances full native pixels. Post-Crop zooms inside the cached 4× AI Master without re-degrading.",
+        target: stageTarget,
+        side: "right",
+        slot: 0,
+        tilt: 1.3,
+        actionLabel: "Focus Fix & Crop →",
+        onAction: () => setStudioTool("single"),
+      },
+      {
+        title: "Rule Bar & Auto-Copy",
+        tag: "Exact KB + px",
+        body: "Type any spec like 200x230 20-50kb jpg. Stepped downscale + sharpening hits exact bounds & copies.",
+        target: ruleTarget,
+        side: "right",
+        slot: 1,
+        tilt: -1.2,
+        actionLabel: "Edit rule →",
+        onAction: () => ruleTarget.querySelector("input")?.focus(),
+      },
+      {
+        title: "Quick Presets",
+        tag: "1-click specs",
+        body: "Instant exam, passport, signature, avatar & A4 specs tuned to exact portal size limits.",
+        target: el.studioPresetList,
+        side: "bottom",
+        slot: 0,
+        tilt: 0.8,
+        actionLabel: "Got it →",
+        onAction: () => {},
+      },
+    ];
+  }
+
+  const ruleTarget = state.hasImage ? el.activeRuleWrap : el.idleRuleWrap;
+  return [
+    {
+      title: "Rule Bar & Fix",
+      tag: "Exact px + KB",
+      body: "Type dimensions, KB range & format (e.g. 200x230 20-50kb jpg). Auto-copies fixed file to clipboard.",
+      target: ruleTarget,
+      side: "left",
+      slot: 0,
+      tilt: -1.3,
+      actionLabel: "Type rule →",
+      onAction: () => ruleTarget.querySelector("input")?.focus(),
+    },
+    {
+      title: "Upscayl GPU Mode",
+      tag: "Auto / Always / Fast",
+      body: "Auto runs full-res AI on all crops & <=2000px images; Always forces AI on 4K+; Fast skips GPU.",
+      target: document.querySelector('#optionsDrawer .seg-group[data-group="upscaleMode"]'),
+      side: "left",
+      slot: 1,
+      tilt: 1.1,
+      actionLabel: "Done →",
+      onAction: () => {},
+    },
+    {
+      title: "All 7 AI Models",
+      tag: "UltraSharp default",
+      body: "Choose UltraSharp (~0.9s, crispest text), High Fidelity (portraits), Digital Art (~0.4s) or Lite (~0.25s).",
+      target: el.btnModelCompact,
+      side: "right",
+      slot: 0,
+      tilt: 1.4,
+      actionLabel: "Open 7 Models →",
+      onAction: () => openModelModal(true),
+    },
+    {
+      title: "TTA 8× Mode",
+      tag: "5–8× slower",
+      warn: true,
+      body: "Averages 8 GPU passes to remove micro-artifacts on blurry text. Constraint: 5–8× slower compute.",
+      target: document.querySelector('#optionsDrawer .seg-group[data-group="ttaMode"]'),
+      side: "right",
+      slot: 1,
+      tilt: -1.1,
+      actionLabel: "Toggle TTA →",
+      onAction: () => {
+        const next = state.ttaMode === "on" ? "off" : "on";
+        document.querySelector(`.seg-group[data-group="ttaMode"] .seg-btn[data-val="${next}"]`)?.click();
+      },
+    },
+    {
+      title: "Smart vs Fit + BG Strip",
+      tag: "Apple Vision",
+      body: "Smart fills target aspect cleanly; Card/Subject strips backgrounds onto transparent PNG or white A4.",
+      target: document.querySelector('#optionsDrawer .seg-group[data-group="removeBG"]'),
+      side: "bottom",
+      slot: 0,
+      tilt: -0.9,
+      actionLabel: "Got it →",
+      onAction: () => {},
+    },
+    {
+      title: "Expand Full Studio",
+      tag: "Pre/Post Crop & A4",
+      body: "Open Studio for interactive cropping from the cached AI Master and 2-sided A4 ID sheet stitching.",
+      target: el.btnExpandBottom,
+      side: "bottom",
+      slot: 1,
+      tilt: 1.2,
+      actionLabel: "Open Studio →",
+      onAction: () => setStudioMode(true, "single"),
+    },
+  ];
+}
+
+function renderGuideAnnotations() {
+  if (!state.guideOpen || !el.guideCards || !el.guidePaths) return;
+  el.guideCards.innerHTML = "";
+  el.guidePaths.innerHTML = "";
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const cardBox = el.notchCard.getBoundingClientRect();
+  const cardW = 228;
+  const gapX = 28;
+  const specs = getGuideAnnotations().filter((s) => s.target && s.target.getBoundingClientRect().width > 0);
+
+  const sideGroups = { left: [], right: [], bottom: [] };
+  specs.forEach((s) => sideGroups[s.side].push(s));
+
+  const placeAndDraw = (s, x, y) => {
+    const cx = Math.max(14, Math.min(vw - cardW - 14, x));
+    const cy = Math.max(14, Math.min(vh - 150, y));
+
+    const div = document.createElement("div");
+    div.className = "guide-card";
+    div.style.left = `${cx}px`;
+    div.style.top = `${cy}px`;
+    div.style.transform = `rotate(${s.tilt || 0}deg)`;
+
+    div.innerHTML = `
+      <div class="guide-card-head">
+        <span class="guide-card-meta">
+          <span class="guide-card-dots"><i></i><i></i><i></i></span>
+          <span>Guide</span>
+        </span>
+        <span class="guide-card-tag${s.warn ? " warn" : ""}">${s.tag}</span>
+      </div>
+      <div class="guide-card-title">${s.title}</div>
+      <div class="guide-card-body">${s.body}</div>
+      <div class="guide-card-action">${s.actionLabel || "Try →"}</div>
+    `;
+    div.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openGuide(false);
+      if (s.onAction) s.onAction();
+    });
+    el.guideCards.appendChild(div);
+
+    const gRect = div.getBoundingClientRect();
+    const tRect = s.target.getBoundingClientRect();
+    const tx = tRect.left + tRect.width / 2;
+    const ty = tRect.top + tRect.height / 2;
+
+    let sx, sy, c1x, c1y, c2x, c2y;
+    if (s.side === "left") {
+      sx = gRect.right;
+      sy = gRect.top + gRect.height * 0.45;
+      const dx = (tx - sx) * 0.55;
+      c1x = sx + dx;
+      c1y = sy - 14;
+      c2x = tx - dx * 0.55;
+      c2y = ty;
+    } else if (s.side === "right") {
+      sx = gRect.left;
+      sy = gRect.top + gRect.height * 0.45;
+      const dx = (tx - sx) * 0.55;
+      c1x = sx + dx;
+      c1y = sy - 14;
+      c2x = tx - dx * 0.55;
+      c2y = ty;
+    } else {
+      sx = gRect.left + gRect.width * 0.5;
+      sy = gRect.top;
+      const dy = (ty - sy) * 0.55;
+      c1x = sx;
+      c1y = sy + dy;
+      c2x = tx;
+      c2y = ty - dy * 0.45;
+    }
+
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("class", "guide-arrow-path");
+    path.setAttribute("marker-end", "url(#guideArrowHead)");
+    path.setAttribute("d", `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${tx.toFixed(1)} ${ty.toFixed(1)}`);
+    el.guidePaths.appendChild(path);
+  };
+
+  const leftX = Math.max(16, cardBox.left - cardW - gapX);
+  const rightX = Math.min(vw - cardW - 16, cardBox.right + gapX);
+  const sideStep = state.studioMode ? 156 : 138;
+  const startY = state.studioMode ? 36 : 22;
+
+  sideGroups.left.forEach((s, i) => placeAndDraw(s, leftX, startY + i * sideStep));
+  sideGroups.right.forEach((s, i) => placeAndDraw(s, rightX, startY + i * sideStep));
+
+  const bottomCount = sideGroups.bottom.length;
+  if (bottomCount > 0) {
+    const totalW = bottomCount * cardW + (bottomCount - 1) * 24;
+    const startBX = (vw - totalW) / 2;
+    const by = Math.min(vh - 185, cardBox.bottom + 26);
+    sideGroups.bottom.forEach((s, i) => placeAndDraw(s, startBX + i * (cardW + 24), by));
+  }
 }
 
 async function init() {
@@ -1821,21 +2307,21 @@ async function init() {
   const boot = await window.bbpBootstrap();
   state.presets = boot.presets || [];
   state.models = boot.models || [];
-  syncRuleInputs(boot.defaultRule || "200x230 20-50kb jpg");
-
-  el.modelSelect.innerHTML = "";
-  for (const m of state.models) {
-    const opt = document.createElement("option");
-    opt.value = m.id;
-    opt.textContent = m.label;
-    el.modelSelect.appendChild(opt);
-  }
   if (state.models.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "upscayl-lite-4x";
-    opt.textContent = "Upscayl Lite 4x";
-    el.modelSelect.appendChild(opt);
+    state.models = [{
+      id: "ultrasharp-4x",
+      label: "UltraSharp 4x",
+      badge: "Best Crisp",
+      description: "Reconstructs razor-sharp edges, fine text, documents, and high-detail photos.",
+      bestFor: "Text, IDs, screenshots",
+      speedNote: "~0.9s / crop · 33 MB",
+      constraint: "3–10s on full 1080p frames.",
+      recommended: true,
+    }];
   }
+  state.modelId = state.models[0].id;
+  syncRuleInputs(boot.defaultRule || "200x230 20-50kb jpg");
+  syncModelUI();
 
   renderPresets();
   syncSoundButtons();

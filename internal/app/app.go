@@ -63,6 +63,7 @@ type ProcessInput struct {
 	PreCrop     *pipeline.NormRect `json:"preCrop,omitempty"`
 	RotateDeg   int                `json:"rotateDeg"`
 	RemoveBG    string             `json:"removeBg"`
+	TTAMode     bool               `json:"ttaMode"`
 }
 
 // PostCropInput crops the latest processed output image.
@@ -84,6 +85,7 @@ type StitchA4Input struct {
 	CardScale   float64            `json:"cardScale"`
 	Border      bool               `json:"border"`
 	RemoveBG    string             `json:"removeBg"`
+	TTAMode     bool               `json:"ttaMode"`
 }
 
 // ProcessResponse returns the processed metrics, preview URL, and clipboard status.
@@ -105,6 +107,7 @@ type WindowBridge interface {
 	SetPinned(pinned bool)
 	SetLocked(locked bool)
 	SetExpanded(open bool)
+	SetOverlayInteractive(active bool)
 	// Eval runs JavaScript in the page; safe to call from any goroutine.
 	Eval(js string)
 }
@@ -306,7 +309,8 @@ func (a *App) pickImageBytes() (string, []byte, error) {
 	keepLocked := false
 	if w != nil {
 		hwnd = w.HWND()
-		w.SetLocked(true)
+		w.SetLocked(false)
+		w.SetExpanded(false)
 		defer func() {
 			if !keepLocked {
 				w.SetLocked(false)
@@ -442,6 +446,7 @@ func (a *App) StartStitchA4(req StitchA4Input) error {
 			CardScale:   req.CardScale,
 			Border:      req.Border,
 			RemoveBG:    req.RemoveBG,
+			TTAMode:     req.TTAMode,
 			Progress:    onProgress,
 		})
 		if err != nil {
@@ -532,6 +537,7 @@ func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessRe
 		PreCrop:     req.PreCrop,
 		RotateDeg:   req.RotateDeg,
 		RemoveBG:    req.RemoveBG,
+		TTAMode:     req.TTAMode,
 		Progress:    onProgress,
 	})
 	if err != nil {
@@ -701,6 +707,15 @@ func (a *App) SetExpanded(open bool) {
 	a.mu.RUnlock()
 	if w != nil {
 		w.SetExpanded(open)
+	}
+}
+
+func (a *App) SetOverlayInteractive(active bool) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetOverlayInteractive(active)
 	}
 }
 

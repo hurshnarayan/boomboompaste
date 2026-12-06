@@ -58,6 +58,7 @@ func (b *macWindowBridge) SetPeekDimensions(w int, h int) { b.notch.SetPeekDimen
 func (b *macWindowBridge) SetPinned(pinned bool)          { b.notch.SetPinned(pinned) }
 func (b *macWindowBridge) SetLocked(locked bool)          { b.notch.SetLocked(locked) }
 func (b *macWindowBridge) SetExpanded(open bool)          { b.notch.SetExpanded(open) }
+func (b *macWindowBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
 func (b *macWindowBridge) Eval(js string)                 { b.wv.Eval(js) }
 
 func main() {
@@ -267,6 +268,13 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			_ = json.Unmarshal(raw[0], &open)
 		}
 		a.SetExpanded(open)
+		return nil, nil
+	case "bbpSetOverlayInteractive":
+		var active bool
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &active)
+		}
+		a.SetOverlayInteractive(active)
 		return nil, nil
 	default:
 		return nil, fmt.Errorf("unknown binding: %s", name)

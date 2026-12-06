@@ -18,11 +18,17 @@ import (
 	"boomboompaste/assets"
 )
 
-// ModelInfo describes an available Real-ESRGAN NCNN model.
+// ModelInfo describes an available Real-ESRGAN NCNN model and its runtime trade-offs.
 type ModelInfo struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Dir   string `json:"dir"`
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Dir         string `json:"dir"`
+	Badge       string `json:"badge"`
+	Description string `json:"description"`
+	BestFor     string `json:"bestFor"`
+	SpeedNote   string `json:"speedNote"`
+	Constraint  string `json:"constraint"`
+	Recommended bool   `json:"recommended,omitempty"`
 }
 
 // Runner extracts and invokes upscayl-bin.exe using the local Vulkan GPU.
@@ -35,7 +41,7 @@ type Runner struct {
 }
 
 // DefaultModelID is the bundled model used unless another is chosen.
-const DefaultModelID = "upscayl-lite-4x"
+const DefaultModelID = "ultrasharp-4x"
 
 // NewRunner creates an Upscayl GPU runner.
 func NewRunner() *Runner {
@@ -86,7 +92,16 @@ func (r *Runner) EnsureReady() error {
 		}
 	}
 
-	for _, name := range []string{"upscayl-lite-4x.bin", "upscayl-lite-4x.param"} {
+	modelFiles, err := fs.ReadDir(assets.EmbeddedRuntime, "models")
+	if err != nil {
+		r.initErr = err
+		return err
+	}
+	for _, mf := range modelFiles {
+		if mf.IsDir() {
+			continue
+		}
+		name := mf.Name()
 		dst := filepath.Join(modelsDir, name)
 		if err := extractIfChanged(assets.EmbeddedRuntime, "models/"+name, dst); err != nil {
 			r.initErr = err
@@ -128,18 +143,14 @@ func (r *Runner) AvailableModels() []ModelInfo {
 				continue
 			}
 			seen[id] = true
-			models = append(models, ModelInfo{
-				ID:    id,
-				Label: humanizeModelName(id),
-				Dir:   dir,
-			})
+			models = append(models, buildModelInfo(id, dir))
 		}
 	}
 
-	// Default model first: the UI preselects the first entry.
 	sort.Slice(models, func(i, j int) bool {
-		if (models[i].ID == DefaultModelID) != (models[j].ID == DefaultModelID) {
-			return models[i].ID == DefaultModelID
+		oi, oj := modelSortOrder(models[i].ID), modelSortOrder(models[j].ID)
+		if oi != oj {
+			return oi < oj
 		}
 		return models[i].ID < models[j].ID
 	})
@@ -154,12 +165,12 @@ func (r *Runner) Upscale(ctx context.Context, inputPath string, outputPath strin
 // UpscaleWithProgress is Upscale, reporting upscayl-bin's per-tile progress
 // (0-100) to onProgress as it runs. onProgress may be nil.
 func (r *Runner) UpscaleWithProgress(ctx context.Context, inputPath string, outputPath string, modelID string, onProgress func(pct float64)) (string, error) {
-	return r.UpscaleTiled(ctx, inputPath, outputPath, modelID, 0, onProgress)
+	return r.UpscaleTiled(ctx, inputPath, outputPath, modelID, 0, false, onProgress)
 }
 
-// UpscaleTiled is UpscaleWithProgress with an explicit GPU tile size (-t);
-// 0 lets upscayl-bin choose from available VRAM.
-func (r *Runner) UpscaleTiled(ctx context.Context, inputPath string, outputPath string, modelID string, tileSize int, onProgress func(pct float64)) (string, error) {
+// UpscaleTiled is UpscaleWithProgress with an explicit GPU tile size (-t) and
+// optional TTA mode (-x); 0 tileSize lets upscayl-bin choose from available VRAM.
+func (r *Runner) UpscaleTiled(ctx context.Context, inputPath string, outputPath string, modelID string, tileSize int, ttaMode bool, onProgress func(pct float64)) (string, error) {
 	if err := r.EnsureReady(); err != nil {
 		return "", err
 	}
@@ -179,7 +190,11 @@ func (r *Runner) UpscaleTiled(ctx context.Context, inputPath string, outputPath 
 		selected.Dir = r.modelsDirs[0]
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	timeout := 120 * time.Second
+	if ttaMode {
+		timeout = 240 * time.Second
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	args := []string{
@@ -194,6 +209,9 @@ func (r *Runner) UpscaleTiled(ctx context.Context, inputPath string, outputPath 
 	}
 	if tileSize > 0 {
 		args = append(args, "-t", strconv.Itoa(tileSize))
+	}
+	if ttaMode {
+		args = append(args, "-x")
 	}
 
 	cmd := exec.CommandContext(runCtx, r.binPath, args...)
@@ -216,11 +234,15 @@ func (r *Runner) UpscaleTiled(ctx context.Context, inputPath string, outputPath 
 		}
 	}
 
+	label := selected.ID
+	if ttaMode {
+		label += " (TTA 8x)"
+	}
 	gpuLine := parseGPUInfo(out.String())
 	if gpuLine != "" {
-		return fmt.Sprintf("%s on %s", selected.ID, gpuLine), nil
+		return fmt.Sprintf("%s on %s", label, gpuLine), nil
 	}
-	return selected.ID, nil
+	return label, nil
 }
 
 type progressWriter struct {
@@ -274,16 +296,112 @@ func extractIfChanged(fsys fs.FS, srcPath string, dstPath string) error {
 	return os.Rename(tmpPath, dstPath)
 }
 
-func humanizeModelName(id string) string {
-	switch id {
-	case "upscayl-lite-4x":
-		return "Upscayl Lite 4x (Fast GPU)"
-	case "upscayl-standard-4x":
-		return "Upscayl Standard 4x"
-	case "ultrasharp-4x":
-		return "UltraSharp 4x"
-	default:
-		return id
+type modelMeta struct {
+	order       int
+	label       string
+	badge       string
+	description string
+	bestFor     string
+	speedNote   string
+	constraint  string
+	recommended bool
+}
+
+var modelCatalog = map[string]modelMeta{
+	"ultrasharp-4x": {
+		order:       0,
+		label:       "UltraSharp 4x",
+		badge:       "Best Crisp",
+		description: "Reconstructs razor-sharp edges, fine text, documents, and high-detail photos.",
+		bestFor:     "Text, IDs, screenshots, general crispness",
+		speedNote:   "~0.9s / crop · 33 MB",
+		constraint:  "3–10s on full 1080p frames; can accentuate skin pores slightly.",
+		recommended: true,
+	},
+	"remacri-4x": {
+		order:       1,
+		label:       "Remacri 4x",
+		badge:       "Fine Detail",
+		description: "Adds rich natural micro-texture and sharp definition to real-world photos.",
+		bestFor:     "Natural photos, textured cards, scenery",
+		speedNote:   "~0.95s / crop · 33 MB",
+		constraint:  "Slightly slower GPU pass; non-commercial model license.",
+	},
+	"high-fidelity-4x": {
+		order:       2,
+		label:       "High Fidelity 4x",
+		badge:       "Portraits",
+		description: "Preserves natural skin tones, hair, and smooth gradients without harsh edges.",
+		bestFor:     "Passport photos, portraits, soft lighting",
+		speedNote:   "~0.9s / crop · 33 MB",
+		constraint:  "Softer on tiny UI text than UltraSharp.",
+	},
+	"ultramix-balanced-4x": {
+		order:       3,
+		label:       "Ultramix Balanced 4x",
+		badge:       "Balanced",
+		description: "Balances crisp detail with natural surface smoothness across mixed photos.",
+		bestFor:     "Mixed photos + graphics",
+		speedNote:   "~0.9s / crop · 33 MB",
+		constraint:  "Middle-ground contrast; non-commercial model license.",
+	},
+	"upscayl-standard-4x": {
+		order:       4,
+		label:       "Upscayl Standard 4x",
+		badge:       "General",
+		description: "Upscayl's classic Real-ESRGAN x4plus model for everyday photographs.",
+		bestFor:     "General photos & compressed images",
+		speedNote:   "~0.9s / crop · 33 MB",
+		constraint:  "Heavier stroke weight on tiny text compared to UltraSharp.",
+	},
+	"digital-art-4x": {
+		order:       5,
+		label:       "Digital Art 4x",
+		badge:       "Art & Ink",
+		description: "Clean flat tones and sharp vector-like curves for graphics and ink lines.",
+		bestFor:     "Signatures, logos, illustrations, anime",
+		speedNote:   "~0.4s / crop · 8.9 MB",
+		constraint:  "Simplifies natural photo grain/skin; best for non-photo art.",
+	},
+	"upscayl-lite-4x": {
+		order:       6,
+		label:       "Upscayl Lite 4x",
+		badge:       "Fastest",
+		description: "Lightweight compact model built for instant previews and low-VRAM GPUs.",
+		bestFor:     "Quick iterations, low-power laptops",
+		speedNote:   "~0.25s / crop · 2.4 MB",
+		constraint:  "Softer fine text and small strokes on heavily blurred crops.",
+	},
+}
+
+func modelSortOrder(id string) int {
+	if meta, ok := modelCatalog[id]; ok {
+		return meta.order
+	}
+	return 100
+}
+
+func buildModelInfo(id, dir string) ModelInfo {
+	if meta, ok := modelCatalog[id]; ok {
+		return ModelInfo{
+			ID:          id,
+			Label:       meta.label,
+			Dir:         dir,
+			Badge:       meta.badge,
+			Description: meta.description,
+			BestFor:     meta.bestFor,
+			SpeedNote:   meta.speedNote,
+			Constraint:  meta.constraint,
+			Recommended: meta.recommended,
+		}
+	}
+	return ModelInfo{
+		ID:          id,
+		Label:       id,
+		Dir:         dir,
+		Badge:       "Custom",
+		Description: "Custom NCNN 4x upscaling model.",
+		SpeedNote:   "4x GPU",
 	}
 }
 

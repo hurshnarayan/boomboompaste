@@ -51,6 +51,7 @@ static void bbpRunOnMainSync(void (^block)(void)) {
 @property (nonatomic, assign) BOOL pinned;
 @property (nonatomic, assign) BOOL locked;
 @property (nonatomic, assign) BOOL modalOpen;
+@property (nonatomic, assign) BOOL overlayInteractive;
 @property (nonatomic, assign) BOOL clickThrough;
 @property (nonatomic, assign) BOOL hotkeyRegistered;
 @property (nonatomic, assign) EventHotKeyRef pasteHotKeyRef;
@@ -59,6 +60,7 @@ static void bbpRunOnMainSync(void (^block)(void)) {
 @property (nonatomic, strong) id localClickMonitor;
 @property (nonatomic, strong) NSDate *leaveSince;
 @property (nonatomic, strong) NSDate *startupUntil;
+@property (nonatomic, strong) NSDate *suppressHoverUntil;
 - (BOOL)isPointInCard:(NSPoint)pt;
 - (BOOL)isPointInNotch:(NSPoint)pt;
 - (void)dismissFromOutside:(BOOL)force;
@@ -92,7 +94,7 @@ static bbpDispatchHandler gDispatchFn = NULL;
 	if ([super performKeyEquivalent:event]) {
 		return YES;
 	}
-	if (event.keyCode == kVK_Escape && gDelegate && gDelegate.expanded && !gDelegate.modalOpen) {
+	if (event.keyCode == kVK_Escape && gDelegate && gDelegate.expanded && !gDelegate.modalOpen && !gDelegate.overlayInteractive) {
 		[gDelegate dismissFromOutside:YES];
 		return YES;
 	}
@@ -107,7 +109,7 @@ static bbpDispatchHandler gDispatchFn = NULL;
 }
 - (void)cancelOperation:(id)sender {
 	(void)sender;
-	if (gDelegate && gDelegate.expanded && !gDelegate.modalOpen) {
+	if (gDelegate && gDelegate.expanded && !gDelegate.modalOpen && !gDelegate.overlayInteractive) {
 		[gDelegate dismissFromOutside:YES];
 	}
 }
@@ -287,7 +289,12 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 
 - (void)pollCursor:(NSTimer *)timer {
 	(void)timer;
-	if (!self.panel) {
+	if (!self.panel || self.modalOpen) {
+		return;
+	}
+	if (self.overlayInteractive && self.expanded) {
+		[self applyClickThrough:NO];
+		self.leaveSince = nil;
 		return;
 	}
 	NSPoint pt = [NSEvent mouseLocation];
@@ -302,7 +309,8 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 	if (!self.expanded) {
 		[self setPasteHotKeyActive:NO];
 		self.leaveSince = nil;
-		if (inNotch) {
+		BOOL suppressHover = (self.suppressHoverUntil && [[NSDate date] compare:self.suppressHoverUntil] == NSOrderedAscending);
+		if (inNotch && !suppressHover) {
 			[self setExpandedState:YES];
 		}
 	} else {
@@ -374,7 +382,7 @@ static NSString *bbpBridgeScript(void) {
 		"  'bbpSetSlotDataURL','bbpPickSlotFile','bbpPasteSlotClipboard','bbpSwapSlots','bbpStartStitchA4',"
 		"  'bbpCopyAgain','bbpSaveAs','bbpRevealOutput',"
 		"  'bbpWindowDrag','bbpWindowMinimize','bbpWindowClose',"
-		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetPeekSize','bbpSetInteractionLock','bbpSetExpanded'"
+		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetPeekSize','bbpSetInteractionLock','bbpSetExpanded','bbpSetOverlayInteractive'"
 		"];"
 		"for (const name of names) {"
 		"  window[name] = function(...args) {"
@@ -428,7 +436,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		NSScreen *scr = [NSScreen mainScreen] ?: [[NSScreen screens] firstObject];
 		NSRect sf = scr ? [scr frame] : NSMakeRect(0, 0, 1440, 900);
 		CGFloat fullW = sf.size.width;
-		CGFloat fullH = sf.size.height < 680 ? sf.size.height : 680;
+		CGFloat fullH = sf.size.height;
 		(void)canvasW;
 		(void)canvasH;
 		gDelegate.canvasW = (int)fullW;
@@ -591,7 +599,7 @@ void bbpNotchStart(void *winPtr) {
 			gDelegate.globalClickMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
 			                                                                      handler:^(NSEvent *ev) {
 				(void)ev;
-				if (!gDelegate || !gDelegate.expanded || gDelegate.pinned || gDelegate.modalOpen) return;
+				if (!gDelegate || !gDelegate.expanded || gDelegate.pinned || gDelegate.modalOpen || gDelegate.overlayInteractive) return;
 				NSPoint pt = [NSEvent mouseLocation];
 				if (![gDelegate isPointInCard:pt] && ![gDelegate isPointInNotch:pt]) {
 					[gDelegate dismissFromOutside:NO];
@@ -601,7 +609,7 @@ void bbpNotchStart(void *winPtr) {
 		if (!gDelegate.localClickMonitor) {
 			gDelegate.localClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
 			                                                                    handler:^NSEvent *(NSEvent *ev) {
-				if (gDelegate && gDelegate.expanded && !gDelegate.pinned && !gDelegate.modalOpen) {
+				if (gDelegate && gDelegate.expanded && !gDelegate.pinned && !gDelegate.modalOpen && !gDelegate.overlayInteractive) {
 					NSPoint pt = [NSEvent mouseLocation];
 					if (![gDelegate isPointInCard:pt] && ![gDelegate isPointInNotch:pt]) {
 						[gDelegate dismissFromOutside:NO];
@@ -677,7 +685,26 @@ void bbpNotchSetExpanded(void *winPtr, int open) {
 	(void)winPtr;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!gDelegate) return;
+		if (open != 0) {
+			gDelegate.startupUntil = [NSDate dateWithTimeIntervalSinceNow:1.4];
+			gDelegate.suppressHoverUntil = nil;
+		} else {
+			gDelegate.startupUntil = nil;
+			gDelegate.suppressHoverUntil = [NSDate dateWithTimeIntervalSinceNow:0.75];
+		}
 		[gDelegate setExpandedState:(open != 0)];
+	});
+}
+
+void bbpNotchSetOverlayInteractive(void *winPtr, int active) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.overlayInteractive = (active != 0);
+		if (gDelegate.overlayInteractive) {
+			[gDelegate setExpandedState:YES];
+			[gDelegate applyClickThrough:NO];
+		}
 	});
 }
 
@@ -693,10 +720,14 @@ void bbpMinimizeWindow(void *winPtr) {
 char *bbpPickOpenImageFile(void *winPtr) {
 	(void)winPtr;
 	__block char *selected = NULL;
-	bbpRunOnMainSync(^{
-		if (gDelegate) gDelegate.modalOpen = YES;
+	void (^prepareAndConfigure)(NSOpenPanel *panel) = ^(NSOpenPanel *panel) {
+		if (gDelegate) {
+			gDelegate.modalOpen = YES;
+			gDelegate.startupUntil = nil;
+			gDelegate.suppressHoverUntil = [NSDate dateWithTimeIntervalSinceNow:0.75];
+			[gDelegate setExpandedState:NO];
+		}
 		[NSApp activateIgnoringOtherApps:YES];
-		NSOpenPanel *panel = [NSOpenPanel openPanel];
 		[panel setTitle:@"Select Image"];
 		[panel setCanChooseFiles:YES];
 		[panel setCanChooseDirectories:NO];
@@ -706,6 +737,11 @@ char *bbpPickOpenImageFile(void *winPtr) {
 				UTTypeJPEG, UTTypePNG, UTTypeGIF, UTTypeBMP, UTTypeWebP, nil];
 			[panel setAllowedContentTypes:types];
 		}
+	};
+
+	if ([NSThread isMainThread]) {
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		prepareAndConfigure(panel);
 		if ([panel runModal] == NSModalResponseOK) {
 			NSURL *url = [[panel URLs] firstObject];
 			if (url && [url path]) {
@@ -713,7 +749,25 @@ char *bbpPickOpenImageFile(void *winPtr) {
 			}
 		}
 		if (gDelegate) gDelegate.modalOpen = NO;
+		return selected;
+	}
+
+	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		prepareAndConfigure(panel);
+		[panel beginWithCompletionHandler:^(NSModalResponse result) {
+			if (result == NSModalResponseOK) {
+				NSURL *url = [[panel URLs] firstObject];
+				if (url && [url path]) {
+					selected = strdup([[url path] UTF8String]);
+				}
+			}
+			if (gDelegate) gDelegate.modalOpen = NO;
+			dispatch_semaphore_signal(sem);
+		}];
 	});
+	dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
 	return selected;
 }
 
@@ -723,7 +777,11 @@ char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *
 	NSString *extStr = ext ? [[NSString stringWithUTF8String:ext] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]] : @"";
 	__block char *selected = NULL;
 	bbpRunOnMainSync(^{
-		if (gDelegate) gDelegate.modalOpen = YES;
+		if (gDelegate) {
+			gDelegate.modalOpen = YES;
+			gDelegate.startupUntil = nil;
+			[gDelegate setExpandedState:NO];
+		}
 		[NSApp activateIgnoringOtherApps:YES];
 		NSSavePanel *panel = [NSSavePanel savePanel];
 		[panel setTitle:@"Save Processed Image"];

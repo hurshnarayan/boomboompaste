@@ -26,6 +26,7 @@ void bbpNotchSetPeekDimensions(void *winPtr, int notchW, int notchH);
 void bbpNotchSetPinned(void *winPtr, int pinned);
 void bbpNotchSetLocked(void *winPtr, int locked);
 void bbpNotchSetExpanded(void *winPtr, int open);
+void bbpNotchSetOverlayInteractive(void *winPtr, int active);
 
 void bbpStartDrag(void *winPtr);
 void bbpMinimizeWindow(void *winPtr);

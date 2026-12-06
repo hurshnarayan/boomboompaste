@@ -40,6 +40,7 @@ type StitchInput struct {
 	CardScale   float64   `json:"cardScale"` // 0.50..0.92 (default 0.78)
 	Border      bool      `json:"border"`
 	RemoveBG    string    `json:"removeBg"` // "", "off", "card", "subject"
+	TTAMode     bool      `json:"ttaMode"`
 	Progress    func(pct float64) `json:"-"`
 }
 
@@ -162,8 +163,8 @@ func (p *Processor) StitchA4(ctx context.Context, req StitchInput) (Result, erro
 	upscaleNote := "Bypassed (Fast mode)"
 
 	if shouldUpscale(spec, front.Bounds().Dx(), front.Bounds().Dy()) && p.upscaler != nil {
-		upF, noteF, errF := p.enhanceCard(ctx, front, r1.Dx(), r1.Dy(), req.ModelID, req.Progress, 0, 50)
-		upB, noteB, errB := p.enhanceCard(ctx, back, r2.Dx(), r2.Dy(), req.ModelID, req.Progress, 50, 100)
+		upF, noteF, errF := p.enhanceCard(ctx, front, r1.Dx(), r1.Dy(), req.ModelID, req.TTAMode, req.Progress, 0, 50)
+		upB, noteB, errB := p.enhanceCard(ctx, back, r2.Dx(), r2.Dy(), req.ModelID, req.TTAMode, req.Progress, 50, 100)
 		if errF == nil && errB == nil {
 			finalSheet = renderWhiteSheet(sheetW, sheetH, upF, r1, upB, r2, req.Border)
 			upscaled = true
@@ -236,7 +237,7 @@ func (p *Processor) StitchA4(ctx context.Context, req StitchInput) (Result, erro
 	}, nil
 }
 
-func (p *Processor) enhanceCard(ctx context.Context, card image.Image, dstW, dstH int, modelID string, onProgress func(float64), basePct, endPct float64) (image.Image, string, error) {
+func (p *Processor) enhanceCard(ctx context.Context, card image.Image, dstW, dstH int, modelID string, ttaMode bool, onProgress func(float64), basePct, endPct float64) (image.Image, string, error) {
 	var subProg func(float64)
 	if onProgress != nil {
 		span := endPct - basePct
@@ -244,7 +245,7 @@ func (p *Processor) enhanceCard(ctx context.Context, card image.Image, dstW, dst
 			onProgress(basePct + (pct/100.0)*span)
 		}
 	}
-	return p.enhance(ctx, card, dstW, dstH, modelID, subProg)
+	return p.enhance(ctx, card, dstW, dstH, modelID, ttaMode, subProg)
 }
 
 func layoutA4Boxes(sheetW, sheetH int, b1, b2 image.Rectangle, layout string, cardScale float64) (image.Rectangle, image.Rectangle) {
@@ -289,8 +290,8 @@ func renderWhiteSheet(sheetW, sheetH int, img1 image.Image, r1 image.Rectangle, 
 	dst := image.NewRGBA(image.Rect(0, 0, sheetW, sheetH))
 	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 
-	xdraw.CatmullRom.Scale(dst, r1, img1, img1.Bounds(), xdraw.Over, nil)
-	xdraw.CatmullRom.Scale(dst, r2, img2, img2.Bounds(), xdraw.Over, nil)
+	steppedCropScale(dst, r1, img1, img1.Bounds(), xdraw.Over)
+	steppedCropScale(dst, r2, img2, img2.Bounds(), xdraw.Over)
 
 	if border {
 		borderCol := color.RGBA{R: 210, G: 216, B: 224, A: 255}
@@ -315,31 +316,77 @@ func drawRectOutline(dst *image.RGBA, r image.Rectangle, c color.RGBA) {
 	}
 }
 
-// CropPost crops an already-processed output image, re-encodes it under the
-// current rule format/KB limits, and saves a fresh output file.
+// CropPost crops from the cached high-resolution master (falling back to the
+// encoded output only when no master is cached), re-enhances if the cropped
+// patch is smaller than the target, and encodes once to target KB limits.
 func (p *Processor) CropPost(prev Result, crop NormRect, ruleText string) (Result, error) {
 	started := time.Now()
-	if len(prev.EncodedBytes) == 0 {
+	if prev.MasterImage == nil && len(prev.EncodedBytes) == 0 {
 		return Result{}, fmt.Errorf("nothing processed yet")
 	}
 
-	img, _, err := DecodeNormalized(prev.EncodedBytes)
-	if err != nil {
-		return Result{}, fmt.Errorf("decode output: %w", err)
+	masterSrc := prev.MasterImage
+	if masterSrc == nil {
+		decoded, _, err := DecodeNormalized(prev.EncodedBytes)
+		if err != nil {
+			return Result{}, fmt.Errorf("decode output: %w", err)
+		}
+		masterSrc = decoded
 	}
-	cropped := ApplyRotateAndCrop(img, 0, &crop)
+
+	croppedMaster := ApplyRotateAndCrop(masterSrc, 0, &crop)
 
 	spec := prev.Spec
+	hasExplicitDims := false
 	if strings.TrimSpace(ruleText) != "" {
 		if parsed, pErr := rules.Parse(ruleText); pErr == nil {
 			spec = parsed
+			hasExplicitDims = parsed.Width > 0 || parsed.Height > 0
 		}
 	}
-	// Preserve cropped dimensions in verification so post-crop shows accurate dims.
-	spec.Width = cropped.Bounds().Dx()
-	spec.Height = cropped.Bounds().Dy()
 
-	encoded, qualityUsed, encErr := encodeToTarget(cropped, spec.Format, spec.MinKB, spec.MaxKB)
+	preserveAlpha := strings.EqualFold(spec.Format, "png") || strings.EqualFold(spec.Format, "webp")
+	workMaster := croppedMaster
+	var finalImg image.Image
+	upscaled := prev.Upscaled
+	upscaleNote := "Post-crop (from master)"
+
+	if hasExplicitDims {
+		targetW, targetH := resolveTargetDimensions(spec, workMaster.Bounds().Dx(), workMaster.Bounds().Dy())
+		spec.Width = targetW
+		spec.Height = targetH
+		if spec.UpscaleMode != "off" && p.upscaler != nil {
+			wb := workMaster.Bounds()
+			if wb.Dx() < targetW || wb.Dy() < targetH || max(wb.Dx(), wb.Dy()) < 600 {
+				if up, note, upErr := p.enhance(context.Background(), workMaster, targetW, targetH, prev.ModelID, prev.TTAMode, nil); upErr == nil {
+					workMaster = up
+					upscaled = true
+					upscaleNote = "Post-crop · " + note
+				}
+			}
+		}
+		finalImg = resizeImageSharp(workMaster, targetW, targetH, spec.FitMode, 0.5, 0.5, preserveAlpha)
+	} else if prev.MasterImage != nil && prev.OutputWidth > 0 && prev.OutputHeight > 0 {
+		targetW := max(1, int(math.Round(float64(prev.OutputWidth)*crop.W)))
+		targetH := max(1, int(math.Round(float64(prev.OutputHeight)*crop.H)))
+		spec.Width = targetW
+		spec.Height = targetH
+		finalImg = resizeImageSharp(workMaster, targetW, targetH, "cover", 0.5, 0.5, preserveAlpha)
+	} else {
+		spec.Width = workMaster.Bounds().Dx()
+		spec.Height = workMaster.Bounds().Dy()
+		finalImg = workMaster
+	}
+
+	beforeImg := prev.BeforeImage
+	if beforeImg != nil {
+		beforeCrop := ApplyRotateAndCrop(beforeImg, 0, &crop)
+		beforeImg = resizeImage(beforeCrop, spec.Width, spec.Height, spec.FitMode, 0.5, 0.5, preserveAlpha)
+	} else {
+		beforeImg = finalImg
+	}
+
+	encoded, qualityUsed, encErr := encodeToTarget(finalImg, spec.Format, spec.MinKB, spec.MaxKB)
 	if encErr != nil {
 		return Result{}, fmt.Errorf("encode %s: %w", spec.Format, encErr)
 	}
@@ -349,7 +396,9 @@ func (p *Processor) CropPost(prev Result, crop NormRect, ruleText string) (Resul
 		return Result{}, fmt.Errorf("save output: %w", err)
 	}
 
-	checks := rules.Verify(spec, spec.Width, spec.Height, len(encoded), spec.Format)
+	outW := finalImg.Bounds().Dx()
+	outH := finalImg.Bounds().Dy()
+	checks := rules.Verify(spec, outW, outH, len(encoded), spec.Format)
 	allPassed := true
 	for _, c := range checks {
 		if !c.Passed {
@@ -364,18 +413,21 @@ func (p *Processor) CropPost(prev Result, crop NormRect, ruleText string) (Resul
 		SourceHeight: prev.OutputHeight,
 		SourceBytes:  len(prev.EncodedBytes),
 		SourceFormat: prev.OutputFormat,
-		OutputWidth:  spec.Width,
-		OutputHeight: spec.Height,
+		OutputWidth:  outW,
+		OutputHeight: outH,
 		OutputBytes:  len(encoded),
 		OutputFormat: spec.Format,
 		OutputPath:   outPath,
-		Upscaled:     prev.Upscaled,
-		UpscaleNote:  "Post-crop",
+		Upscaled:     upscaled,
+		UpscaleNote:  upscaleNote,
 		QualityUsed:  qualityUsed,
 		ElapsedMs:    time.Since(started).Milliseconds(),
 		AllPassed:    allPassed,
 		Checks:       checks,
 		EncodedBytes: encoded,
-		BeforeImage:  img,
+		BeforeImage:  beforeImg,
+		MasterImage:  workMaster,
+		ModelID:      prev.ModelID,
+		TTAMode:      prev.TTAMode,
 	}, nil
 }

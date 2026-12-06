@@ -178,10 +178,11 @@ type NotchController struct {
 	cardW         int
 	cardH         int
 	topOffset     int
-	expanded      bool
-	pinned        bool
-	locked        bool
-	clickThrough  bool
+	expanded           bool
+	pinned             bool
+	locked             bool
+	overlayInteractive bool
+	clickThrough       bool
 	plateW        int // logical size of the painted hit plate; 0 = none
 	plateH        int
 	plateGen      int
@@ -445,6 +446,17 @@ func (nc *NotchController) SetLocked(locked bool) {
 	}
 }
 
+// SetOverlayInteractive keeps the full canvas clickable while overlays/modals are open.
+func (nc *NotchController) SetOverlayInteractive(active bool) {
+	nc.mu.Lock()
+	nc.overlayInteractive = active
+	nc.mu.Unlock()
+	if active {
+		nc.SetExpanded(true)
+		nc.dispatch(func() { nc.setClickThrough(false) })
+	}
+}
+
 // SetExpanded explicitly expands or collapses the notch.
 func (nc *NotchController) SetExpanded(open bool) {
 	nc.mu.Lock()
@@ -508,6 +520,7 @@ func (nc *NotchController) pollLoop() {
 			exp := nc.expanded
 			pinned := nc.pinned
 			locked := nc.locked
+			overlay := nc.overlayInteractive
 			notchW := int32(uintptr(nc.notchW) * uintptr(dpi) / 96)
 			notchH := int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
 			cardW := int32(uintptr(nc.cardW) * uintptr(dpi) / 96)
@@ -531,10 +544,10 @@ func (nc *NotchController) pollLoop() {
 				// Dynamically allow clicking outside the visible card even while open,
 				// and restore interactive events as soon as the cursor moves back onto the card.
 				nc.dispatch(func() {
-					nc.setClickThrough(!inCard)
-					nc.setPasteHotkey(inCard && !nc.pageHasKeyboardFocus())
+					nc.setClickThrough(!inCard && !overlay)
+					nc.setPasteHotkey((inCard || overlay) && !nc.pageHasKeyboardFocus())
 				})
-				if inCard || pinned || locked {
+				if inCard || pinned || locked || overlay {
 					leaveSince = time.Time{}
 				} else {
 					if leaveSince.IsZero() {

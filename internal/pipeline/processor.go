@@ -38,6 +38,7 @@ type Request struct {
 	PreCrop     *NormRect `json:"preCrop,omitempty"`
 	RotateDeg   int       `json:"rotateDeg"`
 	RemoveBG    string    `json:"removeBg"` // "", "off", "card", "subject"
+	TTAMode     bool      `json:"ttaMode"`
 	// Progress, if set, receives Upscayl's progress (0-100) while it runs.
 	Progress func(pct float64) `json:"-"`
 }
@@ -64,6 +65,11 @@ type Result struct {
 	// BeforeImage is the same crop at the same size, resized without Upscayl,
 	// for an apples-to-apples before/after comparison.
 	BeforeImage image.Image `json:"-"`
+	// MasterImage caches the full-resolution AI-enhanced master before target
+	// downscaling so post-crop keeps crisp pixels instead of re-cropping JPEG.
+	MasterImage image.Image `json:"-"`
+	ModelID     string      `json:"-"`
+	TTAMode     bool        `json:"-"`
 }
 
 // Processor runs decode -> Upscayl GPU -> resize/crop -> KB-target compression.
@@ -122,17 +128,33 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	}
 	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
 
-	resized := baseline
+	masterImg := prepared
+	resized := resizeImageSharp(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
 	upscaled := false
-	upscaleNote := "Bypassed (Fast mode)"
-	if shouldUpscale(spec, srcW, srcH) && p.upscaler != nil {
-		upImg, note, upErr := p.enhance(ctx, prepared, targetW, targetH, req.ModelID, req.Progress)
+	enhanceOK, bypassNote := shouldEnhancePrepared(spec, prepared, targetW, targetH)
+	upscaleNote := bypassNote
+	if p.upscaler == nil && spec.UpscaleMode != "off" {
+		upscaleNote = "Bypassed (Upscayl unavailable)"
+	}
+	if enhanceOK && p.upscaler != nil {
+		upImg, note, upErr := p.enhance(ctx, prepared, targetW, targetH, req.ModelID, req.TTAMode, req.Progress)
 		if upErr == nil {
-			resized = resizeImage(upImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
+			masterImg = upImg
+			resized = resizeImageSharp(upImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
 			upscaled = true
 			upscaleNote = note
 		} else {
 			upscaleNote = "Fallback resize (" + upErr.Error() + ")"
+		}
+	}
+	if spec.FitMode == "contain" && masterImg != nil {
+		// Align master aspect to target canvas so Post-Crop coordinates match 1:1.
+		mb := masterImg.Bounds()
+		if mb.Dx() > 0 && mb.Dy() > 0 {
+			fitScale := math.Min(float64(targetW)/float64(mb.Dx()), float64(targetH)/float64(mb.Dy()))
+			mw := max(targetW, int(math.Round(float64(targetW)/fitScale)))
+			mh := max(targetH, int(math.Round(float64(targetH)/fitScale)))
+			masterImg = resizeImage(masterImg, mw, mh, "contain", req.FocusX, req.FocusY, preserveAlpha)
 		}
 	}
 	if bgNote != "" {
@@ -183,6 +205,9 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 		Checks:       checks,
 		EncodedBytes: encoded,
 		BeforeImage:  baseline,
+		MasterImage:  masterImg,
+		ModelID:      req.ModelID,
+		TTAMode:      req.TTAMode,
 	}, nil
 }
 
@@ -230,7 +255,7 @@ func cropImage(img image.Image, r image.Rectangle) image.Image {
 // Intel iGPUs upscayl-bin can silently write an all-black image. A bad result
 // is retried once with small tiles, then reported as an error so the caller
 // falls back to a plain resize instead of shipping a blank picture.
-func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID string, onProgress func(float64)) (image.Image, string, error) {
+func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID string, ttaMode bool, onProgress func(float64)) (image.Image, string, error) {
 	hasAlpha := hasTransparentPixels(img)
 	workImg := img
 	if hasAlpha {
@@ -239,7 +264,7 @@ func (p *Processor) runUpscayl(ctx context.Context, img image.Image, modelID str
 	}
 	var lastErr error
 	for _, tile := range []int{0, 64} {
-		up, note, err := p.runUpscaylOnce(ctx, workImg, modelID, tile, onProgress)
+		up, note, err := p.runUpscaylOnce(ctx, workImg, modelID, tile, ttaMode, onProgress)
 		if err == nil {
 			if err = checkUpscaleMatches(workImg, up); err == nil {
 				if hasAlpha {
@@ -271,7 +296,7 @@ func checkUpscaleMatches(in, up image.Image) error {
 	return nil
 }
 
-func (p *Processor) runUpscaylOnce(ctx context.Context, img image.Image, modelID string, tileSize int, onProgress func(float64)) (image.Image, string, error) {
+func (p *Processor) runUpscaylOnce(ctx context.Context, img image.Image, modelID string, tileSize int, ttaMode bool, onProgress func(float64)) (image.Image, string, error) {
 	tmpDir, err := os.MkdirTemp("", "bbp-up-*")
 	if err != nil {
 		return nil, "", err
@@ -294,7 +319,7 @@ func (p *Processor) runUpscaylOnce(ctx context.Context, img image.Image, modelID
 		return nil, "", closeErr
 	}
 
-	note, err := p.upscaler.UpscaleTiled(ctx, inPath, outPath, modelID, tileSize, onProgress)
+	note, err := p.upscaler.UpscaleTiled(ctx, inPath, outPath, modelID, tileSize, ttaMode, onProgress)
 	if err != nil {
 		return nil, "", err
 	}
@@ -400,6 +425,14 @@ func applyScaledAlpha(rgbSrc, alphaRef image.Image) *image.RGBA {
 }
 
 func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool) image.Image {
+	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, false)
+}
+
+func resizeImageSharp(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool) image.Image {
+	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, true)
+}
+
+func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool, sharp bool) image.Image {
 	sb := src.Bounds()
 	srcW, srcH := sb.Dx(), sb.Dy()
 	if srcW == targetW && srcH == targetH {
@@ -418,14 +451,28 @@ func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focu
 		offX := (targetW - drawW) / 2
 		offY := (targetH - drawH) / 2
 		rect := image.Rect(offX, offY, offX+drawW, offY+drawH)
-		xdraw.CatmullRom.Scale(dst, rect, src, sb, xdraw.Over, nil)
+		if sharp {
+			steppedCropScale(dst, rect, src, sb, xdraw.Over)
+			if scale < 0.85 && max(targetW, targetH) <= 900 {
+				dst = applyCrispSharpen(dst, 0.30)
+			}
+		} else {
+			xdraw.CatmullRom.Scale(dst, rect, src, sb, xdraw.Over, nil)
+		}
 		return dst
 	}
 
 	// "cover": crop source cleanly to target aspect ratio, then downsample with CatmullRom.
 	cropRect := coverCropRect(sb, targetW, targetH, focusX, focusY)
 	dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, xdraw.Src, nil)
+	if sharp {
+		steppedCropScale(dst, dst.Bounds(), src, cropRect, xdraw.Src)
+		if float64(targetW) < float64(cropRect.Dx())*0.85 && max(targetW, targetH) <= 900 {
+			dst = applyCrispSharpen(dst, 0.30)
+		}
+	} else {
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, xdraw.Src, nil)
+	}
 	return dst
 }
 

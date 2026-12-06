@@ -4,5 +4,5 @@ package assets
 
 import "embed"
 
-//go:embed upscayl/upscayl-bin.exe models/upscayl-lite-4x.bin models/upscayl-lite-4x.param
+//go:embed upscayl/upscayl-bin.exe models/*.bin models/*.param
 var EmbeddedRuntime embed.FS
