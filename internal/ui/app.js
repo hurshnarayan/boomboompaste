@@ -1877,6 +1877,8 @@ function wireEvents() {
   };
   el.compareWrap.addEventListener("mousedown", (e) => {
     if (!state.hasResult || e.target.closest("#btnCompareScale")) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
     draggingSplit = el.compareWrap;
     updateSplit(el.compareWrap, e.clientX);
   });
@@ -1894,11 +1896,20 @@ function wireEvents() {
   });
   el.studioCompareWrap.addEventListener("mousedown", (e) => {
     if (!state.hasResult) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
     draggingSplit = el.studioCompareWrap;
     updateSplit(el.studioCompareWrap, e.clientX);
   });
+  [el.compareWrap, el.studioCompareWrap].forEach((wrap) => {
+    wrap.addEventListener("selectstart", (e) => e.preventDefault());
+    wrap.addEventListener("dragstart", (e) => e.preventDefault());
+  });
   window.addEventListener("mousemove", (e) => {
-    if (draggingSplit) updateSplit(draggingSplit, e.clientX);
+    if (draggingSplit) {
+      e.preventDefault();
+      updateSplit(draggingSplit, e.clientX);
+    }
   });
   window.addEventListener("mouseup", () => {
     draggingSplit = null;

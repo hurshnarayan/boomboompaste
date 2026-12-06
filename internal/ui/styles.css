@@ -36,6 +36,13 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 html, body {
@@ -1682,6 +1689,9 @@ html:not(.platform-mac) .notch-card.expanded {
   border-radius: 10px;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.35);
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .studio-compare-wrap img {
