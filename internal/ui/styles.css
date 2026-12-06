@@ -52,7 +52,7 @@ html, body {
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.35;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
