@@ -469,3 +469,118 @@ func TestScreenshotPipelineWithGPU(t *testing.T) {
 		fullRes.OutputWidth, fullRes.OutputHeight, fullRes.OutputBytes, fullRes.QualityUsed,
 		fullRes.Upscaled, fullRes.UpscaleNote, fullRes.MasterImage.Bounds().Size(), fullRes.ElapsedMs, fullRes.OutputPath)
 }
+
+func assertJPEG444SOF0(t *testing.T, data []byte) {
+	t.Helper()
+	for i := 0; i+17 < len(data); i++ {
+		if data[i] == 0xFF && data[i+1] == 0xC0 {
+			nComp := data[i+9]
+			if nComp != 3 {
+				t.Fatalf("expected 3 JPEG components, got %d", nComp)
+			}
+			for c := 0; c < 3; c++ {
+				samp := data[i+11+c*3]
+				if samp != 0x11 {
+					t.Fatalf("component %d sampling = 0x%02x, want 0x11 (4:4:4)", c+1, samp)
+				}
+			}
+			return
+		}
+	}
+	t.Fatalf("SOF0 marker not found in JPEG")
+}
+
+func TestEncodeJPEG444AndSmallCrispProcess(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 40, 40))
+	for y := 0; y < 40; y++ {
+		for x := 0; x < 40; x++ {
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8((x * 6) % 256),
+				G: uint8((y * 6) % 256),
+				B: uint8(((x ^ y) * 7) % 256),
+				A: 255,
+			})
+		}
+	}
+	var buf bytes.Buffer
+	if err := encodeJPEG444(&buf, img, 92); err != nil {
+		t.Fatalf("encodeJPEG444: %v", err)
+	}
+	assertJPEG444SOF0(t, buf.Bytes())
+	decoded, fmtName, err := image.Decode(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("decode 444 jpeg: %v", err)
+	}
+	if fmtName != "jpeg" || decoded.Bounds().Dx() != 40 || decoded.Bounds().Dy() != 40 {
+		t.Fatalf("unexpected decoded format=%s bounds=%v", fmtName, decoded.Bounds())
+	}
+
+	raw := makeNoisyTestPNG(320, 320)
+	proc := NewProcessor(nil, t.TempDir())
+	res, err := proc.Process(context.Background(), Request{
+		InputBytes: raw,
+		FileName:   "tiny.png",
+		RuleText:   "40x40 50kb jpg",
+	})
+	if err != nil {
+		t.Fatalf("Process 40x40: %v", err)
+	}
+	if !res.AllPassed || res.OutputWidth != 40 || res.OutputHeight != 40 {
+		t.Fatalf("unexpected result: passed=%v size=%dx%d", res.AllPassed, res.OutputWidth, res.OutputHeight)
+	}
+	assertJPEG444SOF0(t, res.EncodedBytes)
+}
+
+func TestUploadedFaceRestoreE2E(t *testing.T) {
+	imgPath := os.Getenv("BBP_FACE_E2E_IMG")
+	if imgPath == "" {
+		t.Skip("set BBP_FACE_E2E_IMG to run uploaded blurry portrait E2E verification")
+	}
+	data, err := os.ReadFile(imgPath)
+	if err != nil {
+		t.Fatalf("read input: %v", err)
+	}
+	outDir := os.Getenv("BBP_FACE_E2E_OUT")
+	if outDir == "" {
+		outDir = t.TempDir()
+	}
+	_ = os.MkdirAll(outDir, 0o755)
+
+	st := GetFaceRestoreStatus()
+	t.Logf("FaceRestoreStatus: %+v", st)
+
+	up := upscayl.NewRunner()
+	proc := NewProcessor(up, outDir)
+
+	for _, tc := range []struct {
+		name string
+		rule string
+	}{
+		{"girl_40x40", "40x40 50kb jpg"},
+		{"girl_200x230", "200x230 20-50kb jpg"},
+	} {
+		res, err := proc.Process(context.Background(), Request{
+			InputBytes:  data,
+			FileName:    tc.name + ".jpg",
+			RuleText:    tc.rule,
+			ModelID:     "ultrasharp-4x",
+			UpscaleMode: "auto",
+			FaceRestore: "auto",
+		})
+		if err != nil {
+			t.Fatalf("%s failed: %v", tc.name, err)
+		}
+		if !res.AllPassed {
+			t.Fatalf("%s did not pass all checks: %+v", tc.name, res.Checks)
+		}
+		fixedPath := filepath.Join(outDir, tc.name+"_fixed.jpg")
+		_ = os.WriteFile(fixedPath, res.EncodedBytes, 0o644)
+		beforePath := filepath.Join(outDir, tc.name+"_before.png")
+		if bf, err := os.Create(beforePath); err == nil {
+			_ = png.Encode(bf, res.BeforeImage)
+			_ = bf.Close()
+		}
+		t.Logf("%s: passed=%v out=%dx%d %dB Q=%d note=%q elapsed=%dms fixed=%s before=%s",
+			tc.name, res.AllPassed, res.OutputWidth, res.OutputHeight, res.OutputBytes, res.QualityUsed, res.UpscaleNote, res.ElapsedMs, fixedPath, beforePath)
+	}
+}

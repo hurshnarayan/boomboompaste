@@ -756,6 +756,33 @@ html:not(.platform-mac) .notch-card.expanded {
   pointer-events: none;
 }
 
+.compare-wrap.actual-size img,
+.studio-compare-wrap.actual-size img {
+  object-fit: none;
+}
+
+.compare-scale-pill {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 6;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 16, 24, 0.84);
+  color: #dce9ff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.compare-scale-pill:hover {
+  background: rgba(56, 139, 253, 0.34);
+  border-color: rgba(114, 179, 255, 0.55);
+}
+
 .compare-after {
   position: absolute;
   inset: 0;
@@ -1024,6 +1051,7 @@ html:not(.platform-mac) .notch-card.expanded {
 .opt-key {
   font-size: 11px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .seg-group {
@@ -1044,6 +1072,8 @@ html:not(.platform-mac) .notch-card.expanded {
   padding: 3px 9px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -1408,6 +1438,8 @@ html:not(.platform-mac) .notch-card.expanded {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .studio-title-group {
@@ -1433,6 +1465,7 @@ html:not(.platform-mac) .notch-card.expanded {
   font-size: 11px;
   color: var(--text-secondary);
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .studio-canvas {
@@ -1561,12 +1594,20 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .studio-compare-stage {
+  position: relative;
   width: 100%;
   height: 100%;
   padding: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.compare-zoom-bar {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 8;
 }
 
 .studio-compare-wrap {
@@ -2000,6 +2041,12 @@ html:not(.platform-mac) .notch-card.expanded {
   font-size: 10.5px;
   font-weight: 500;
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.sidebar-tta-row .seg-btn {
+  padding: 3px 6.5px;
+  font-size: 10.5px;
 }
 
 /* Rich 7-Model Picker Modal */

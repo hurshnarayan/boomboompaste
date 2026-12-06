@@ -104,6 +104,7 @@
               </div>
               <span class="mini-tag left hidden" id="tagBefore">Original</span>
               <span class="mini-tag right hidden" id="tagAfter">Fixed</span>
+              <button type="button" class="compare-scale-pill hidden" id="btnCompareScale" title="Toggle 1:1 actual pixel size vs scaled fit">1:1</button>
               <div class="compare-progress hidden" id="compareProgress">
                 <div class="compare-progress-fill" id="compareProgressFill"></div>
               </div>
@@ -200,6 +201,14 @@
                 <button type="button" class="seg-btn active" data-val="off" title="Keep background">Off</button>
                 <button type="button" class="seg-btn" data-val="card" title="Auto-detect and strip background from ID card / document">Card</button>
                 <button type="button" class="seg-btn" data-val="subject" title="Extract foreground subject cleanly to transparency">Subject</button>
+              </div>
+            </div>
+            <div class="opt-item">
+              <span class="opt-key">Face AI</span>
+              <div class="seg-group" data-group="faceRestore">
+                <button type="button" class="seg-btn active" data-val="off" title="Keep photo as-is without running face restoration">Off</button>
+                <button type="button" class="seg-btn" data-val="auto" title="Auto-unblur only when a face looks blurry or small (CodeFormer)">Auto</button>
+                <button type="button" class="seg-btn" data-val="on" title="Always restore detected faces (downloads ~360MB CodeFormer model once if missing)">On</button>
               </div>
             </div>
             <div class="opt-item">
@@ -300,6 +309,14 @@
                   <button type="button" class="seg-btn" data-val="on">8×</button>
                 </div>
               </div>
+              <div class="sidebar-tta-row" id="studioFaceRow">
+                <span class="sidebar-tta-label" title="CodeFormer face unblur (Off keeps photo 100% as-is)">Face AI</span>
+                <div class="seg-group" data-group="faceRestore">
+                  <button type="button" class="seg-btn active" data-val="off" title="Keep photo as-is without altering faces">Off</button>
+                  <button type="button" class="seg-btn" data-val="auto" title="Auto-unblur blurry or small faces (CodeFormer)">Auto</button>
+                  <button type="button" class="seg-btn" data-val="on" title="Always restore detected faces">On</button>
+                </div>
+              </div>
             </div>
 
             <div class="sidebar-section sidebar-presets">
@@ -321,8 +338,8 @@
                     <span class="studio-pane-badge badge-blue">
                       <span class="material-symbols-rounded">crop</span>
                     </span>
-                    <div class="studio-title-stack">
-                      <span class="stitch-heading" id="studioSingleHeading">Fix &amp; Crop</span>
+                    <div class="studio-title-stack" id="studioSingleHeading">
+                      <span class="stitch-heading">Fix &amp; Crop</span>
                       <span class="stitch-sub">Crop &amp; resize</span>
                     </div>
                   </div>
@@ -392,6 +409,12 @@
 
                 <!-- Studio Split Compare Stage -->
                 <div class="studio-compare-stage hidden" id="studioCompareStage">
+                  <div class="compare-zoom-bar hidden" id="studioCompareZoomBar">
+                    <div class="seg-group" id="compareZoomGroup">
+                      <button type="button" class="seg-btn active" data-zoom="actual" title="True 1:1 HTML pixel size">1:1</button>
+                      <button type="button" class="seg-btn" data-zoom="fit" title="Scale up to fill stage">Fit</button>
+                    </div>
+                  </div>
                   <div class="studio-compare-wrap" id="studioCompareWrap">
                     <img id="studioImgBefore" alt="Before" draggable="false" />
                     <div class="compare-after" id="studioCompareAfter">

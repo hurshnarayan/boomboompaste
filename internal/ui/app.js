@@ -23,6 +23,8 @@ const state = {
   ttaMode: "off",
   soundEnabled: "on",
   removeBG: "off",
+  faceRestore: "off",
+  compareZoom: "fit",
   modelModalOpen: false,
   guideOpen: false,
   guideOpenedOptions: false,
@@ -96,6 +98,7 @@ const el = {
   compareLine: document.getElementById("compareLine"),
   tagBefore: document.getElementById("tagBefore"),
   tagAfter: document.getElementById("tagAfter"),
+  btnCompareScale: document.getElementById("btnCompareScale"),
   sourceMeta: document.getElementById("sourceMeta"),
   btnCropQuick: document.getElementById("btnCropQuick"),
   activeRuleWrap: document.getElementById("activeRuleWrap"),
@@ -178,6 +181,8 @@ const el = {
   singleCropBadge: document.getElementById("singleCropBadge"),
 
   studioCompareStage: document.getElementById("studioCompareStage"),
+  studioCompareZoomBar: document.getElementById("studioCompareZoomBar"),
+  compareZoomGroup: document.getElementById("compareZoomGroup"),
   studioCompareWrap: document.getElementById("studioCompareWrap"),
   studioImgBefore: document.getElementById("studioImgBefore"),
   studioCompareAfter: document.getElementById("studioCompareAfter"),
@@ -930,6 +935,7 @@ function renderStudioSingle() {
     el.studioCompareStage.classList.remove("hidden");
     el.studioImgBefore.src = state.lastResp.beforePreviewUrl || state.sourceInfo.previewUrl;
     el.studioImgAfter.src = state.lastResp.outputPreviewUrl;
+    syncCompareZoom();
     applySplit(state.splitPct);
     el.btnStudioRun.textContent = "Fix";
     return;
@@ -1004,23 +1010,43 @@ function applySplit(pct) {
   el.studioCompareLine.style.left = `${clamped}%`;
 }
 
+function syncCompareZoom() {
+  const r = state.lastResp && state.lastResp.result;
+  const isSmall = !!(r && (r.outputWidth < 180 || r.outputHeight < 180));
+  const actual = state.hasResult && state.compareZoom === "actual";
+  el.compareWrap.classList.toggle("actual-size", actual);
+  el.studioCompareWrap.classList.toggle("actual-size", actual);
+  el.btnCompareScale.classList.toggle("hidden", !state.hasResult || !isSmall);
+  el.studioCompareZoomBar.classList.toggle("hidden", !state.hasResult || !isSmall);
+  if (isSmall) {
+    el.btnCompareScale.textContent = actual ? "1:1 Actual" : "Fit Zoom";
+    el.compareZoomGroup.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.zoom === (actual ? "actual" : "fit"));
+    });
+  }
+}
+
 function formatEngineLine(r) {
   const parts = [];
   const note = String(r.upscaleNote || "").trim();
-  const m = note.match(/^([^,]+?)\s+on\s+([^,·]+)/i);
-  if (m) {
-    parts.push(m[1].trim(), m[2].trim());
-  } else if (/bypassed/i.test(note)) {
-    parts.push("Fast resize");
-  } else if (/fallback/i.test(note)) {
-    parts.push("Fallback resize");
-  } else if (note) {
-    parts.push(note);
-  }
-  if (note.includes("Apple Vision Document") && !parts.some((p) => p.includes("Vision"))) {
-    parts.push("Vision Card");
-  } else if (note.includes("Apple Vision Subject Mask") && !parts.some((p) => p.includes("Vision"))) {
-    parts.push("Vision Subject");
+  const segments = note.split(/\s*·\s*/).filter(Boolean);
+  for (const seg of segments) {
+    const m = seg.match(/^([^,]+?)\s+on\s+([^,]+)$/i);
+    if (m) {
+      parts.push(m[1].trim(), m[2].trim());
+    } else if (/codeformer/i.test(seg)) {
+      parts.push("Face AI");
+    } else if (/apple vision document/i.test(seg)) {
+      parts.push("Vision Card");
+    } else if (/apple vision subject/i.test(seg)) {
+      parts.push("Vision Subject");
+    } else if (/bypassed/i.test(seg)) {
+      parts.push("Fast resize");
+    } else if (/fallback/i.test(seg)) {
+      parts.push("Fallback resize");
+    } else {
+      parts.push(seg);
+    }
   }
   parts.push(`${r.elapsedMs} ms`);
   return parts.join(" · ");
@@ -1050,6 +1076,9 @@ function showResult(resp) {
   el.compareLine.classList.remove("hidden");
   el.tagBefore.classList.remove("hidden");
   el.tagAfter.classList.remove("hidden");
+  const isSmallOut = r.outputWidth < 180 || r.outputHeight < 180;
+  state.compareZoom = isSmallOut ? "actual" : "fit";
+  syncCompareZoom();
   applySplit(50);
 
   renderChecksInto(el.checksLine, r.checks, true);
@@ -1070,7 +1099,8 @@ function showResult(resp) {
   });
 
   el.footerStatus.textContent = "";
-  setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}`);
+  const tinyNote = isSmallOut ? " · 1:1 preview" : "";
+  setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}${tinyNote}`);
 
   const failedCheck = (r.checks || []).find((c) => !c.passed);
   if (failedCheck) {
@@ -1165,6 +1195,7 @@ async function runProcess() {
           preCrop,
           rotateDeg: state.rotateDeg,
           removeBg: state.removeBG,
+          faceRestore: state.faceRestore,
         })
         .catch(reject);
     });
@@ -1813,9 +1844,21 @@ function wireEvents() {
     applySplit(((clientX - rect.left) / rect.width) * 100);
   };
   el.compareWrap.addEventListener("mousedown", (e) => {
-    if (!state.hasResult) return;
+    if (!state.hasResult || e.target.closest("#btnCompareScale")) return;
     draggingSplit = el.compareWrap;
     updateSplit(el.compareWrap, e.clientX);
+  });
+  el.btnCompareScale.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.btnCompareScale.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.compareZoom = state.compareZoom === "actual" ? "fit" : "actual";
+    syncCompareZoom();
+  });
+  el.compareZoomGroup.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.compareZoom = btn.dataset.zoom === "actual" ? "actual" : "fit";
+      syncCompareZoom();
+    });
   });
   el.studioCompareWrap.addEventListener("mousedown", (e) => {
     if (!state.hasResult) return;
@@ -2194,10 +2237,10 @@ function getGuideAnnotations() {
       },
     },
     {
-      title: "Smart vs Fit + BG Strip",
-      tag: "Apple Vision",
-      body: "Smart fills target aspect cleanly; Card/Subject strips backgrounds onto transparent PNG or white A4.",
-      target: document.querySelector('#optionsDrawer .seg-group[data-group="removeBG"]'),
+      title: "Face AI (Opt-In) + BG Strip",
+      tag: "Default: Off (As-Is)",
+      body: "Off keeps portraits 100% authentic. Switch Face AI to Auto or On to unblur blurry faces with CodeFormer.",
+      target: document.querySelector('#optionsDrawer .seg-group[data-group="faceRestore"]') || document.querySelector('#optionsDrawer .seg-group[data-group="removeBG"]'),
       side: "bottom",
       slot: 0,
       tilt: -0.9,

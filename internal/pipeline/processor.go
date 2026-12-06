@@ -37,7 +37,8 @@ type Request struct {
 	FocusY      float64   `json:"focusY"` // 0..1 (default 0.38 for portrait crop, else 0.5)
 	PreCrop     *NormRect `json:"preCrop,omitempty"`
 	RotateDeg   int       `json:"rotateDeg"`
-	RemoveBG    string    `json:"removeBg"` // "", "off", "card", "subject"
+	RemoveBG    string    `json:"removeBg"`    // "", "off", "card", "subject"
+	FaceRestore string    `json:"faceRestore"` // "", "auto", "on", "off"
 	TTAMode     bool      `json:"ttaMode"`
 	// Progress, if set, receives Upscayl's progress (0-100) while it runs.
 	Progress func(pct float64) `json:"-"`
@@ -120,16 +121,29 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	targetW, targetH := resolveTargetDimensions(spec, srcW, srcH)
 	preserveAlpha := bgMode != "" && (strings.EqualFold(spec.Format, "png") || strings.EqualFold(spec.Format, "webp"))
 
-	// Crop to the target's aspect first (cover mode), so Upscayl only works on
-	// the pixels that end up in the output.
+	focusX, focusY := req.FocusX, req.FocusY
+	faceCropped := false
+	if req.PreCrop == nil && spec.FitMode != "contain" {
+		srcImg, focusX, focusY, faceCropped = faceAwareFocusAndCrop(srcImg, targetW, targetH, spec.FitMode, req.PreCrop, focusX, focusY)
+	}
+	_ = faceCropped
+
+	// Crop to the target's aspect first (cover mode), so downstream restoration
+	// and Upscayl only work on the pixels that end up in the output.
 	prepared := srcImg
 	if spec.FitMode != "contain" {
-		prepared = cropImage(srcImg, coverCropRect(srcImg.Bounds(), targetW, targetH, req.FocusX, req.FocusY))
+		prepared = cropImage(srcImg, coverCropRect(srcImg.Bounds(), targetW, targetH, focusX, focusY))
 	}
-	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
+	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha)
+
+	faceNote := ""
+	if faceImg, ok, note, fErr := RestoreFaces(ctx, prepared, req.FaceRestore, nil); fErr == nil && ok && faceImg != nil {
+		prepared = faceImg
+		faceNote = note
+	}
 
 	masterImg := prepared
-	resized := resizeImageSharp(prepared, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
+	resized := resizeImageSharp(prepared, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha)
 	upscaled := false
 	enhanceOK, bypassNote := shouldEnhancePrepared(spec, prepared, targetW, targetH)
 	upscaleNote := bypassNote
@@ -140,7 +154,7 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 		upImg, note, upErr := p.enhance(ctx, prepared, targetW, targetH, req.ModelID, req.TTAMode, req.Progress)
 		if upErr == nil {
 			masterImg = upImg
-			resized = resizeImageSharp(upImg, targetW, targetH, spec.FitMode, req.FocusX, req.FocusY, preserveAlpha)
+			resized = resizeImageSharp(upImg, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha)
 			upscaled = true
 			upscaleNote = note
 		} else {
@@ -154,15 +168,12 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 			fitScale := math.Min(float64(targetW)/float64(mb.Dx()), float64(targetH)/float64(mb.Dy()))
 			mw := max(targetW, int(math.Round(float64(targetW)/fitScale)))
 			mh := max(targetH, int(math.Round(float64(targetH)/fitScale)))
-			masterImg = resizeImage(masterImg, mw, mh, "contain", req.FocusX, req.FocusY, preserveAlpha)
+			masterImg = resizeImage(masterImg, mw, mh, "contain", focusX, focusY, preserveAlpha)
 		}
 	}
-	if bgNote != "" {
-		if !upscaled {
-			upscaleNote = bgNote
-		} else {
-			upscaleNote = upscaleNote + " · " + bgNote
-		}
+	upscaleNote = joinEngineNotes(upscaleNote, upscaled, faceNote, bgNote)
+	if faceNote != "" {
+		upscaled = true
 	}
 
 	encoded, qualityUsed, encErr := encodeToTarget(resized, spec.Format, spec.MinKB, spec.MaxKB)
@@ -454,7 +465,7 @@ func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, 
 		if sharp {
 			steppedCropScale(dst, rect, src, sb, xdraw.Over)
 			if scale < 0.85 && max(targetW, targetH) <= 900 {
-				dst = applyCrispSharpen(dst, 0.30)
+				dst = applyCrispSharpen(dst, sharpenAmountForTarget(targetW, targetH))
 			}
 		} else {
 			xdraw.CatmullRom.Scale(dst, rect, src, sb, xdraw.Over, nil)
@@ -468,7 +479,7 @@ func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, 
 	if sharp {
 		steppedCropScale(dst, dst.Bounds(), src, cropRect, xdraw.Src)
 		if float64(targetW) < float64(cropRect.Dx())*0.85 && max(targetW, targetH) <= 900 {
-			dst = applyCrispSharpen(dst, 0.30)
+			dst = applyCrispSharpen(dst, sharpenAmountForTarget(targetW, targetH))
 		}
 	} else {
 		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, xdraw.Src, nil)
@@ -531,11 +542,34 @@ func encodeToTarget(img image.Image, format string, minKB float64, maxKB float64
 		})
 	default:
 		opaque := flattenWhite(img)
-		data, q, err := encodeLossyToTarget(maxBytes, minBytes, 92, func(q int) ([]byte, error) {
-			var buf bytes.Buffer
-			err := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: q})
-			return buf.Bytes(), err
-		})
+		use444 := max(opaque.Bounds().Dx(), opaque.Bounds().Dy()) <= 256
+		var data []byte
+		var q int
+		var err error
+		if use444 {
+			data, q, err = encodeLossyToTarget(maxBytes, minBytes, 92, func(q int) ([]byte, error) {
+				var buf bytes.Buffer
+				encErr := encodeJPEG444(&buf, opaque, q)
+				return buf.Bytes(), encErr
+			})
+			// Fall back to 4:2:0 only if strict maxBytes forces ultra-low quality under 4:4:4.
+			if err == nil && maxBytes > 0 && (len(data) > maxBytes || q < 45) {
+				d420, q420, e420 := encodeLossyToTarget(maxBytes, minBytes, 92, func(q int) ([]byte, error) {
+					var buf bytes.Buffer
+					encErr := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: q})
+					return buf.Bytes(), encErr
+				})
+				if e420 == nil && len(d420) <= maxBytes && (len(data) > maxBytes || q420 > q+10) {
+					data, q = d420, q420
+				}
+			}
+		} else {
+			data, q, err = encodeLossyToTarget(maxBytes, minBytes, 92, func(q int) ([]byte, error) {
+				var buf bytes.Buffer
+				encErr := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: q})
+				return buf.Bytes(), encErr
+			})
+		}
 		if err != nil {
 			return nil, 0, err
 		}
@@ -717,4 +751,33 @@ func sanitizeFileBase(s string) string {
 		return "image"
 	}
 	return out
+}
+
+func sharpenAmountForTarget(targetW, targetH int) float64 {
+	m := max(targetW, targetH)
+	switch {
+	case m <= 96:
+		return 0.55
+	case m <= 220:
+		return 0.42
+	default:
+		return 0.30
+	}
+}
+
+func joinEngineNotes(upscaleNote string, upscaled bool, faceNote string, bgNote string) string {
+	var parts []string
+	if upscaled && upscaleNote != "" {
+		parts = append(parts, upscaleNote)
+	}
+	if faceNote != "" {
+		parts = append(parts, faceNote)
+	}
+	if bgNote != "" {
+		parts = append(parts, bgNote)
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " · ")
+	}
+	return upscaleNote
 }

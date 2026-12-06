@@ -28,11 +28,12 @@ import (
 
 // BootstrapData is returned to the UI on initial load.
 type BootstrapData struct {
-	Presets     []rules.Preset      `json:"presets"`
-	Models      []upscayl.ModelInfo `json:"models"`
-	DefaultRule string              `json:"defaultRule"`
-	AppName     string              `json:"appName"`
-	Tagline     string              `json:"tagline"`
+	Presets     []rules.Preset             `json:"presets"`
+	Models      []upscayl.ModelInfo        `json:"models"`
+	DefaultRule string                     `json:"defaultRule"`
+	AppName     string                     `json:"appName"`
+	Tagline     string                     `json:"tagline"`
+	FaceRestore pipeline.FaceRestoreStatus `json:"faceRestore"`
 }
 
 // ParseRuleResponse returns live validation of the one-line rule input.
@@ -63,6 +64,7 @@ type ProcessInput struct {
 	PreCrop     *pipeline.NormRect `json:"preCrop,omitempty"`
 	RotateDeg   int                `json:"rotateDeg"`
 	RemoveBG    string             `json:"removeBg"`
+	FaceRestore string             `json:"faceRestore"`
 	TTAMode     bool               `json:"ttaMode"`
 }
 
@@ -85,6 +87,7 @@ type StitchA4Input struct {
 	CardScale   float64            `json:"cardScale"`
 	Border      bool               `json:"border"`
 	RemoveBG    string             `json:"removeBg"`
+	FaceRestore string             `json:"faceRestore"`
 	TTAMode     bool               `json:"ttaMode"`
 }
 
@@ -221,6 +224,7 @@ func (a *App) Bootstrap() BootstrapData {
 		DefaultRule: "200x230 20-50kb jpg",
 		AppName:     "BoomBoomPaste",
 		Tagline:     "Drop. Fix. Paste",
+		FaceRestore: pipeline.GetFaceRestoreStatus(),
 	}
 }
 
@@ -537,6 +541,7 @@ func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessRe
 		PreCrop:     req.PreCrop,
 		RotateDeg:   req.RotateDeg,
 		RemoveBG:    req.RemoveBG,
+		FaceRestore: req.FaceRestore,
 		TTAMode:     req.TTAMode,
 		Progress:    onProgress,
 	})
