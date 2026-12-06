@@ -492,11 +492,7 @@ html:not(.platform-mac) .notch-card.expanded {
   align-items: center;
   justify-content: space-between;
   height: 26px;
-  cursor: grab;
-}
-
-.top-row:active {
-  cursor: grabbing;
+  cursor: default;
 }
 
 .top-left,
@@ -1295,11 +1291,7 @@ html:not(.platform-mac) .notch-card.expanded {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  cursor: grab;
-}
-
-.studio-topbar:active {
-  cursor: grabbing;
+  cursor: default;
 }
 
 .studio-topbar-left,
@@ -1496,12 +1488,8 @@ html:not(.platform-mac) .notch-card.expanded {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  cursor: grab;
+  cursor: default;
   min-height: 34px;
-}
-
-.studio-header:active {
-  cursor: grabbing;
 }
 
 .studio-header-left,
