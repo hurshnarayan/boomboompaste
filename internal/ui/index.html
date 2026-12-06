@@ -152,6 +152,9 @@
                     <span class="material-symbols-rounded">folder_open</span>
                     <span>Folder</span>
                   </button>
+                  <button type="button" class="action-pill icon-pill" id="btnRetry" title="Re-run with alternate AI pass (same settings)">
+                    <span class="material-symbols-rounded">refresh</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -411,8 +414,8 @@
                 <div class="studio-compare-stage hidden" id="studioCompareStage">
                   <div class="compare-zoom-bar hidden" id="studioCompareZoomBar">
                     <div class="seg-group" id="compareZoomGroup">
-                      <button type="button" class="seg-btn active" data-zoom="actual" title="True 1:1 HTML pixel size">1:1</button>
-                      <button type="button" class="seg-btn" data-zoom="fit" title="Scale up to fill stage">Fit</button>
+                      <button type="button" class="seg-btn active" data-zoom="actual" title="Real-life 1:1 pixel size (never stretches small images)">1:1 Real</button>
+                      <button type="button" class="seg-btn" data-zoom="fit" title="Zoom image to fill canvas">Fit</button>
                     </div>
                   </div>
                   <div class="studio-compare-wrap" id="studioCompareWrap">
@@ -425,6 +428,10 @@
                     </div>
                     <span class="mini-tag left">Original</span>
                     <span class="mini-tag right">Fixed</span>
+                    <div class="compare-status-pill hidden" id="studioCompareStatus">Thinking...</div>
+                    <div class="compare-progress hidden" id="studioCompareProgress">
+                      <div class="compare-progress-fill" id="studioCompareProgressFill"></div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -444,8 +451,12 @@
                       <span class="material-symbols-rounded">download</span>
                       <span>Save</span>
                     </button>
-                    <button type="button" class="action-pill" id="btnStudioReveal">
+                    <button type="button" class="action-pill" id="btnStudioReveal" title="Reveal file in folder">
                       <span class="material-symbols-rounded">folder_open</span>
+                    </button>
+                    <button type="button" class="action-pill" id="btnStudioRetry" title="Re-run with alternate AI pass (same settings)">
+                      <span class="material-symbols-rounded">refresh</span>
+                      <span>Rerun</span>
                     </button>
                   </div>
                 </div>

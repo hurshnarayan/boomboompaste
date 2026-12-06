@@ -24,6 +24,7 @@ const state = {
   soundEnabled: "on",
   removeBG: "off",
   faceRestore: "off",
+  variation: 0,
   compareZoom: "fit",
   modelModalOpen: false,
   guideOpen: false,
@@ -115,6 +116,7 @@ const el = {
   btnCopyLabel: document.getElementById("btnCopyLabel"),
   btnSave: document.getElementById("btnSave"),
   btnReveal: document.getElementById("btnReveal"),
+  btnRetry: document.getElementById("btnRetry"),
 
   presetsDrawer: document.getElementById("presetsDrawer"),
   presetRow: document.getElementById("presetRow"),
@@ -188,6 +190,9 @@ const el = {
   studioCompareAfter: document.getElementById("studioCompareAfter"),
   studioImgAfter: document.getElementById("studioImgAfter"),
   studioCompareLine: document.getElementById("studioCompareLine"),
+  studioCompareProgress: document.getElementById("studioCompareProgress"),
+  studioCompareProgressFill: document.getElementById("studioCompareProgressFill"),
+  studioCompareStatus: document.getElementById("studioCompareStatus"),
 
   studioRuleWrap: document.getElementById("studioRuleWrap"),
   ruleInputStudio: document.getElementById("ruleInputStudio"),
@@ -197,6 +202,7 @@ const el = {
   btnStudioCopyLabel: document.getElementById("btnStudioCopyLabel"),
   btnStudioSave: document.getElementById("btnStudioSave"),
   btnStudioReveal: document.getElementById("btnStudioReveal"),
+  btnStudioRetry: document.getElementById("btnStudioRetry"),
   studioFeedback: document.getElementById("studioFeedback"),
   studioThinkingDots: document.getElementById("studioThinkingDots"),
   studioFeedbackText: document.getElementById("studioFeedbackText"),
@@ -845,6 +851,7 @@ function resetSingleToInitial() {
   state.preCrop = DEFAULT_CROP();
   state.postCrop = DEFAULT_CROP();
   state.rotateDeg = 0;
+  state.variation = 0;
   state.waitingForInput = false;
   state.singleStage = "precrop";
 
@@ -861,6 +868,7 @@ function resetSingleToInitial() {
   el.tagBefore.classList.add("hidden");
   el.tagAfter.classList.add("hidden");
   el.compareProgress.classList.add("hidden");
+  syncCompareZoom();
   el.imgBefore.removeAttribute("src");
   el.imgAfter.removeAttribute("src");
   el.singleCropImg.removeAttribute("src");
@@ -974,6 +982,7 @@ function showSource(info) {
   state.preCrop = DEFAULT_CROP();
   state.postCrop = DEFAULT_CROP();
   state.rotateDeg = 0;
+  state.variation = 0;
   state.waitingForInput = true;
   clearDoneBulge();
 
@@ -994,6 +1003,7 @@ function showSource(info) {
 
   el.sourceMeta.textContent = `${info.fileName} · ${info.width}×${info.height}`;
   el.footerStatus.textContent = "";
+  syncCompareZoom();
   soundCue("drop");
   setSingleStage("precrop");
   syncCardDimensions();
@@ -1011,15 +1021,13 @@ function applySplit(pct) {
 }
 
 function syncCompareZoom() {
-  const r = state.lastResp && state.lastResp.result;
-  const isSmall = !!(r && (r.outputWidth < 180 || r.outputHeight < 180));
   const actual = state.hasResult && state.compareZoom === "actual";
   el.compareWrap.classList.toggle("actual-size", actual);
   el.studioCompareWrap.classList.toggle("actual-size", actual);
-  el.btnCompareScale.classList.toggle("hidden", !state.hasResult || !isSmall);
-  el.studioCompareZoomBar.classList.toggle("hidden", !state.hasResult || !isSmall);
-  if (isSmall) {
-    el.btnCompareScale.textContent = actual ? "1:1 Actual" : "Fit Zoom";
+  el.btnCompareScale.classList.toggle("hidden", !state.hasResult);
+  el.studioCompareZoomBar.classList.toggle("hidden", !state.hasResult);
+  if (state.hasResult) {
+    el.btnCompareScale.textContent = actual ? "1:1 Real" : "Fit";
     el.compareZoomGroup.querySelectorAll(".seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.zoom === (actual ? "actual" : "fit"));
     });
@@ -1035,7 +1043,8 @@ function formatEngineLine(r) {
     if (m) {
       parts.push(m[1].trim(), m[2].trim());
     } else if (/codeformer/i.test(seg)) {
-      parts.push("Face AI");
+      const wm = seg.match(/\(w=[\d.]+\)/i);
+      parts.push(wm ? `Face AI ${wm[0]}` : "Face AI");
     } else if (/apple vision document/i.test(seg)) {
       parts.push("Vision Card");
     } else if (/apple vision subject/i.test(seg)) {
@@ -1148,11 +1157,12 @@ async function runPostCrop() {
   }
 }
 
-async function runProcess() {
+async function runProcess(variation = 0) {
   if (state.processing) return;
-  if (state.studioMode && state.studioTool === "single" && state.singleStage === "postcrop") {
+  if (variation === 0 && state.studioMode && state.studioTool === "single" && state.singleStage === "postcrop") {
     return runPostCrop();
   }
+  state.variation = variation;
   if (!state.hasImage) {
     setFeedback("hint", `Drop or paste (${pasteKey}) an image first`);
     el.footerStatus.textContent = "Waiting for image";
@@ -1172,12 +1182,17 @@ async function runProcess() {
 
   el.btnRunActive.disabled = true;
   el.btnStudioRun.disabled = true;
-  el.btnRunActive.textContent = "Fixing";
-  el.btnStudioRun.textContent = "Fixing";
-  el.footerStatus.textContent = "Thinking...";
+  el.btnRunActive.textContent = variation > 0 ? "Rerunning" : "Fixing";
+  el.btnStudioRun.textContent = variation > 0 ? "Rerunning" : "Fixing";
+  if (el.btnRetry) el.btnRetry.disabled = true;
+  if (el.btnStudioRetry) el.btnStudioRetry.disabled = true;
+  el.footerStatus.textContent = variation > 0 ? `Thinking (Pass #${variation + 1})...` : "Thinking...";
 
   setProgress(0);
   el.compareProgress.classList.remove("hidden");
+  el.studioCompareProgress.classList.remove("hidden");
+  el.studioCompareStatus.textContent = variation > 0 ? `Rerunning Pass #${variation + 1}...` : "Processing...";
+  el.studioCompareStatus.classList.remove("hidden");
   try {
     const preCrop = isFullCrop(state.preCrop) ? null : state.preCrop;
     const resp = await new Promise((resolve, reject) => {
@@ -1196,6 +1211,7 @@ async function runProcess() {
           rotateDeg: state.rotateDeg,
           removeBg: state.removeBG,
           faceRestore: state.faceRestore,
+          variation,
         })
         .catch(reject);
     });
@@ -1214,10 +1230,15 @@ async function runProcess() {
     window.__bbpProcessDone = null;
     window.__bbpProcessFailed = null;
     el.compareProgress.classList.add("hidden");
+  syncCompareZoom();
+    el.studioCompareProgress.classList.add("hidden");
+    el.studioCompareStatus.classList.add("hidden");
     setThinkingIndicators(false);
     state.processing = false;
     el.btnRunActive.disabled = false;
     el.btnStudioRun.disabled = !state.hasImage;
+    if (el.btnRetry) el.btnRetry.disabled = false;
+    if (el.btnStudioRetry) el.btnStudioRetry.disabled = false;
     el.btnRunActive.textContent = "Fix";
     el.btnStudioRun.textContent = state.singleStage === "postcrop" ? "Apply Crop" : "Fix";
     updateInteractionLock();
@@ -1429,6 +1450,7 @@ async function loadImageFile(file) {
 
 function setProgress(pct) {
   el.compareProgressFill.style.width = pct + "%";
+  el.studioCompareProgressFill.style.width = pct + "%";
 }
 
 window.__bbpProgress = (pct) => {
@@ -1436,6 +1458,10 @@ window.__bbpProgress = (pct) => {
   setProgress(pct);
   el.peekThinkingLabel.textContent = `Thinking · ${pct}%`;
   el.footerStatus.textContent = pct < 100 ? `Upscayl rebuilding detail · ${pct}%` : "Finalizing output...";
+  if (el.studioCompareStatus) {
+    const passTag = state.variation > 0 ? `Pass #${state.variation + 1} · ` : "";
+    el.studioCompareStatus.textContent = pct < 100 ? `${passTag}Rebuilding · ${pct}%` : `${passTag}Finalizing...`;
+  }
 };
 
 async function handlePaste() {
@@ -1525,7 +1551,7 @@ function waitForCollapseFlush() {
       }
     };
     el.notchCard.addEventListener("transitionend", onEnd);
-    setTimeout(finish, 410);
+    setTimeout(finish, 320);
   });
 }
 
@@ -1785,8 +1811,14 @@ function wireEvents() {
     }
   });
 
-  el.btnRunActive.addEventListener("click", runProcess);
-  el.btnStudioRun.addEventListener("click", runProcess);
+  el.btnRunActive.addEventListener("click", () => runProcess(0));
+  el.btnStudioRun.addEventListener("click", () => runProcess(0));
+  const rerunNext = () => {
+    if (!state.hasImage || state.processing) return;
+    runProcess((state.variation || 0) + 1);
+  };
+  el.btnRetry.addEventListener("click", rerunNext);
+  el.btnStudioRetry.addEventListener("click", rerunNext);
   el.btnStitchRun.addEventListener("click", runStitchA4);
 
   // Studio single stage tabs & crop toolbar

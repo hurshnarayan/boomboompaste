@@ -88,6 +88,10 @@ func shouldEnhancePrepared(spec rules.RuleSpec, prepared image.Image, targetW, t
 // pre-shrinking down to small target dimensions or blur estimates), producing a
 // crisp high-resolution AI master ready for clean stepped downscaling.
 func (p *Processor) enhance(ctx context.Context, prepared image.Image, targetW, targetH int, modelID string, ttaMode bool, onProgress func(float64)) (image.Image, string, error) {
+	return p.enhanceWithVariation(ctx, prepared, targetW, targetH, modelID, ttaMode, 0, onProgress)
+}
+
+func (p *Processor) enhanceWithVariation(ctx context.Context, prepared image.Image, targetW, targetH int, modelID string, ttaMode bool, variation int, onProgress func(float64)) (image.Image, string, error) {
 	pb := prepared.Bounds()
 	pw, ph := float64(pb.Dx()), float64(pb.Dy())
 
@@ -96,6 +100,10 @@ func (p *Processor) enhance(ctx context.Context, prepared image.Image, targetW, 
 	in := math.Min(1, float64(upscaylMaxInputSide)/math.Max(pw, ph))
 	cur := scaleImage(prepared, in)
 	inW, inH := cur.Bounds().Dx(), cur.Bounds().Dy()
+	flipped := variation > 0 && variation%2 == 1
+	if flipped {
+		cur = flipImageH(cur)
+	}
 
 	passes := 1
 	if 4*float64(inW) < float64(targetW)*0.95 && 4*float64(inH) < float64(targetH)*0.95 {
@@ -125,6 +133,9 @@ func (p *Processor) enhance(ctx context.Context, prepared image.Image, targetW, 
 			passProgress(100) // upscayl-bin's last report is the final tile's start
 		}
 		cur, note = out, n
+	}
+	if flipped {
+		cur = flipImageH(cur)
 	}
 	passWord := "pass"
 	if passes > 1 {
@@ -231,6 +242,19 @@ func scaleImage(img image.Image, s float64) image.Image {
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
 	return dst
+}
+
+// flipImageH mirrors img horizontally to vary Upscayl phase alignment across re-runs.
+func flipImageH(img image.Image) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			out.Set(w-1-x, y, img.At(b.Min.X+x, b.Min.Y+y))
+		}
+	}
+	return out
 }
 
 func luma(img image.Image) []float64 {

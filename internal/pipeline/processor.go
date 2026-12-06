@@ -38,7 +38,8 @@ type Request struct {
 	PreCrop     *NormRect `json:"preCrop,omitempty"`
 	RotateDeg   int       `json:"rotateDeg"`
 	RemoveBG    string    `json:"removeBg"`    // "", "off", "card", "subject"
-	FaceRestore string    `json:"faceRestore"` // "", "auto", "on", "off"
+	FaceRestore string    `json:"faceRestore"` // "", "off", "auto", "on"
+	Variation   int       `json:"variation"`   // 0 = default, >0 = alternate pass
 	TTAMode     bool      `json:"ttaMode"`
 	// Progress, if set, receives Upscayl's progress (0-100) while it runs.
 	Progress func(pct float64) `json:"-"`
@@ -137,13 +138,14 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	baseline := resizeImage(prepared, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha)
 
 	faceNote := ""
-	if faceImg, ok, note, fErr := RestoreFaces(ctx, prepared, req.FaceRestore, nil); fErr == nil && ok && faceImg != nil {
+	if faceImg, ok, note, fErr := RestoreFacesWithVariation(ctx, prepared, req.FaceRestore, req.Variation, nil); fErr == nil && ok && faceImg != nil {
 		prepared = faceImg
 		faceNote = note
 	}
 
+	sharpBoost := sharpenDeltaForVariation(req.Variation)
 	masterImg := prepared
-	resized := resizeImageSharp(prepared, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha)
+	resized := resizeImageWithSharpenDelta(prepared, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha, sharpBoost)
 	upscaled := false
 	enhanceOK, bypassNote := shouldEnhancePrepared(spec, prepared, targetW, targetH)
 	upscaleNote := bypassNote
@@ -151,10 +153,10 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 		upscaleNote = "Bypassed (Upscayl unavailable)"
 	}
 	if enhanceOK && p.upscaler != nil {
-		upImg, note, upErr := p.enhance(ctx, prepared, targetW, targetH, req.ModelID, req.TTAMode, req.Progress)
+		upImg, note, upErr := p.enhanceWithVariation(ctx, prepared, targetW, targetH, req.ModelID, req.TTAMode, req.Variation, req.Progress)
 		if upErr == nil {
 			masterImg = upImg
-			resized = resizeImageSharp(upImg, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha)
+			resized = resizeImageWithSharpenDelta(upImg, targetW, targetH, spec.FitMode, focusX, focusY, preserveAlpha, sharpBoost)
 			upscaled = true
 			upscaleNote = note
 		} else {
@@ -172,6 +174,14 @@ func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 	upscaleNote = joinEngineNotes(upscaleNote, upscaled, faceNote, bgNote)
+	if req.Variation > 0 {
+		varTag := fmt.Sprintf("Pass #%d", req.Variation+1)
+		if upscaleNote != "" {
+			upscaleNote = upscaleNote + " · " + varTag
+		} else {
+			upscaleNote = varTag
+		}
+	}
 	if faceNote != "" {
 		upscaled = true
 	}
@@ -436,14 +446,18 @@ func applyScaledAlpha(rgbSrc, alphaRef image.Image) *image.RGBA {
 }
 
 func resizeImage(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool) image.Image {
-	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, false)
+	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, false, 0)
 }
 
 func resizeImageSharp(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool) image.Image {
-	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, true)
+	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, true, 0)
 }
 
-func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool, sharp bool) image.Image {
+func resizeImageWithSharpenDelta(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool, delta float64) image.Image {
+	return resizeImageMode(src, targetW, targetH, fitMode, focusX, focusY, preserveAlpha, true, delta)
+}
+
+func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, focusX float64, focusY float64, preserveAlpha bool, sharp bool, sharpDelta float64) image.Image {
 	sb := src.Bounds()
 	srcW, srcH := sb.Dx(), sb.Dy()
 	if srcW == targetW && srcH == targetH {
@@ -465,7 +479,7 @@ func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, 
 		if sharp {
 			steppedCropScale(dst, rect, src, sb, xdraw.Over)
 			if scale < 0.85 && max(targetW, targetH) <= 900 {
-				dst = applyCrispSharpen(dst, sharpenAmountForTarget(targetW, targetH))
+				dst = applyCrispSharpen(dst, math.Max(0.15, sharpenAmountForTarget(targetW, targetH)+sharpDelta))
 			}
 		} else {
 			xdraw.CatmullRom.Scale(dst, rect, src, sb, xdraw.Over, nil)
@@ -479,7 +493,7 @@ func resizeImageMode(src image.Image, targetW int, targetH int, fitMode string, 
 	if sharp {
 		steppedCropScale(dst, dst.Bounds(), src, cropRect, xdraw.Src)
 		if float64(targetW) < float64(cropRect.Dx())*0.85 && max(targetW, targetH) <= 900 {
-			dst = applyCrispSharpen(dst, sharpenAmountForTarget(targetW, targetH))
+			dst = applyCrispSharpen(dst, math.Max(0.15, sharpenAmountForTarget(targetW, targetH)+sharpDelta))
 		}
 	} else {
 		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, xdraw.Src, nil)
@@ -762,6 +776,20 @@ func sharpenAmountForTarget(targetW, targetH int) float64 {
 		return 0.42
 	default:
 		return 0.30
+	}
+}
+
+func sharpenDeltaForVariation(variation int) float64 {
+	if variation <= 0 {
+		return 0
+	}
+	switch variation % 3 {
+	case 1:
+		return 0.14
+	case 2:
+		return -0.10
+	default:
+		return 0.05
 	}
 }
 

@@ -72,6 +72,19 @@ func EnsureFaceRestoreReady(ctx context.Context, onProgress func(pct float64)) e
 
 // RestoreFaces runs CodeFormer face restoration when faces are detected and mode allows.
 func RestoreFaces(ctx context.Context, img image.Image, mode string, onProgress func(pct float64)) (image.Image, bool, string, error) {
+	return RestoreFacesWithVariation(ctx, img, mode, 0, onProgress)
+}
+
+func codeformerWeightForVariation(variation int) float64 {
+	if variation <= 0 {
+		return codeformerWeight
+	}
+	weights := []float64{codeformerWeight, 0.35, 0.72, 0.22, 0.85}
+	return weights[variation%len(weights)]
+}
+
+// RestoreFacesWithVariation runs CodeFormer with a curated fidelity weight determined by variation pass.
+func RestoreFacesWithVariation(ctx context.Context, img image.Image, mode string, variation int, onProgress func(pct float64)) (image.Image, bool, string, error) {
 	m := normalizeFaceRestoreMode(mode)
 	if m == "off" || img == nil {
 		return img, false, "", nil
@@ -120,6 +133,7 @@ func RestoreFaces(ctx context.Context, img image.Image, mode string, onProgress 
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(out, out.Bounds(), img, b.Min, draw.Src)
 
+	weight := codeformerWeightForVariation(variation)
 	limit := min(4, len(faces))
 	restoredCount := 0
 	for i := 0; i < limit; i++ {
@@ -128,7 +142,7 @@ func RestoreFaces(ctx context.Context, img image.Image, mode string, onProgress 
 			continue
 		}
 		patch := cropImage(out, rect)
-		restored512, err := runCodeFormerPatch(patch, codeformerWeight)
+		restored512, err := runCodeFormerPatch(patch, weight)
 		if err != nil {
 			if restoredCount == 0 {
 				return img, false, "", err
@@ -146,6 +160,9 @@ func RestoreFaces(ctx context.Context, img image.Image, mode string, onProgress 
 
 	if restoredCount == 0 {
 		return img, false, "", nil
+	}
+	if variation > 0 {
+		return out, true, fmt.Sprintf("CodeFormer Face Restore (w=%.2f)", weight), nil
 	}
 	return out, true, "CodeFormer Face Restore", nil
 }

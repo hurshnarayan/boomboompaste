@@ -65,6 +65,7 @@ type ProcessInput struct {
 	RotateDeg   int                `json:"rotateDeg"`
 	RemoveBG    string             `json:"removeBg"`
 	FaceRestore string             `json:"faceRestore"`
+	Variation   int                `json:"variation"`
 	TTAMode     bool               `json:"ttaMode"`
 }
 
@@ -88,6 +89,7 @@ type StitchA4Input struct {
 	Border      bool               `json:"border"`
 	RemoveBG    string             `json:"removeBg"`
 	FaceRestore string             `json:"faceRestore"`
+	Variation   int                `json:"variation"`
 	TTAMode     bool               `json:"ttaMode"`
 }
 
@@ -542,6 +544,7 @@ func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessRe
 		RotateDeg:   req.RotateDeg,
 		RemoveBG:    req.RemoveBG,
 		FaceRestore: req.FaceRestore,
+		Variation:   req.Variation,
 		TTAMode:     req.TTAMode,
 		Progress:    onProgress,
 	})
