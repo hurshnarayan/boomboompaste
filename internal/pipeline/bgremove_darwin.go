@@ -146,6 +146,27 @@ import (
 )
 
 func removeBackgroundPlatform(img image.Image, mode string) (image.Image, string, error) {
+	// For uniform flat studio/digital backdrops (e.g. cards or graphics on a solid color),
+	// exact border-connected cutout preserves razor-sharp rounded edges and avoids Vision
+	// neural halos or false perspective warps.
+	_, _, _, uniformRatio := borderBackdropStats(img)
+	isStrictUniform := uniformRatio >= 0.88
+	isCardUniform := mode == "card" && uniformRatio >= 0.78
+	if isCardUniform || isStrictUniform {
+		cut := removeUniformBackground(img)
+		cb := cut.Bounds()
+		ib := img.Bounds()
+		// Keep cutout if it meaningfully trimmed outer margin without collapsing the image.
+		trimmed := cb.Dx() < int(float64(ib.Dx())*0.97) || cb.Dy() < int(float64(ib.Dy())*0.97)
+		if trimmed && cb.Dx() >= ib.Dx()/5 && cb.Dy() >= ib.Dy()/5 {
+			return cut, "Crisp Uniform Cutout", nil
+		}
+		// Already tightly cropped on uniform margin (e.g. white card icon on white).
+		if mode == "card" && uniformRatio >= 0.90 {
+			return img, "Clean Card Preserve", nil
+		}
+	}
+
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return img, "", err
@@ -185,8 +206,8 @@ func removeBackgroundPlatform(img image.Image, mode string) (image.Image, string
 			if outMethod != nil {
 				method = C.GoString(outMethod)
 			}
-			// If document segmentation returned a still-bordered card, also trim uniform border if any.
-			if mode == "card" && method == "Apple Vision Document" {
+			// If Vision left a uniform opaque outer margin around a card/illustration, strip and tighten it.
+			if mode == "card" && (method == "Apple Vision Document" || method == "Apple Vision Subject Mask") {
 				decoded = trimUniformMarginIfPresent(decoded)
 			}
 			return decoded, method, nil
@@ -204,11 +225,14 @@ func trimUniformMarginIfPresent(img image.Image) image.Image {
 	if w < 16 || h < 16 {
 		return img
 	}
-	// Only run flood-fill if corners look visually similar to each other.
+	// Only run flood-fill if corners are opaque and visually similar to each other.
 	c1 := img.At(b.Min.X, b.Min.Y)
-	c2 := img.At(b.Max.X-1, b.Min.Y)
-	r1, g1, b1, _ := c1.RGBA()
-	r2, g2, b2, _ := c2.RGBA()
+	c2 := img.At(b.Max.X-1, b.Max.Y-1)
+	r1, g1, b1, a1 := c1.RGBA()
+	r2, g2, b2, a2 := c2.RGBA()
+	if a1>>8 < 200 || a2>>8 < 200 {
+		return img
+	}
 	diff := absDiff(r1>>8, r2>>8) + absDiff(g1>>8, g2>>8) + absDiff(b1>>8, b2>>8)
 	if diff < 45 {
 		cleaned := removeUniformBackground(img)

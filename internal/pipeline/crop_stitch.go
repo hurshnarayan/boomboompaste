@@ -295,8 +295,12 @@ func renderWhiteSheet(sheetW, sheetH int, img1 image.Image, r1 image.Rectangle, 
 
 	if border {
 		borderCol := color.RGBA{R: 210, G: 216, B: 224, A: 255}
-		drawRectOutline(dst, r1, borderCol)
-		drawRectOutline(dst, r2, borderCol)
+		if !hasTransparentPixels(img1) {
+			drawRectOutline(dst, r1, borderCol)
+		}
+		if !hasTransparentPixels(img2) {
+			drawRectOutline(dst, r2, borderCol)
+		}
 	}
 	return dst
 }
