@@ -77,9 +77,9 @@ var builtinPresets = []Preset{
 }
 
 var (
-	reDimSep   = regexp.MustCompile(`(?i)\b(\d{2,5})\s*(?:x|\*|by)\s*(\d{2,5})\b`)
-	reWidth    = regexp.MustCompile(`(?i)\bw\s*[:=]?\s*(\d{2,5})\b`)
-	reHeight   = regexp.MustCompile(`(?i)\bh\s*[:=]?\s*(\d{2,5})\b`)
+	reDimSep = regexp.MustCompile(`(?i)\b(\d{2,5})(?:\s*px)?\s*(?:x|\*|by)\s*(\d{2,5})(?:\s*px)?\b`)
+	reWidth  = regexp.MustCompile(`(?i)\bw\s*[:=]?\s*(\d{2,5})(?:\s*px)?\b`)
+	reHeight = regexp.MustCompile(`(?i)\bh\s*[:=]?\s*(\d{2,5})(?:\s*px)?\b`)
 	reRange    = regexp.MustCompile(`(?i)(?:between\s+)?(\d+(?:\.\d+)?)\s*(kb|mb|k|m)?\s*(?:-|to|and)\s*(\d+(?:\.\d+)?)\s*(kb|mb|k|m)\b`)
 	reMinSize  = regexp.MustCompile(`(?i)(?:>=|>|min\s*)\s*(\d+(?:\.\d+)?)\s*(kb|mb|k|m)\b`)
 	reMaxSize  = regexp.MustCompile(`(?i)(?:<=|<|max\s*|under\s*)?\s*(\d+(?:\.\d+)?)\s*(kb|mb|k|m)\b`)
