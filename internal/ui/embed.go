@@ -2,5 +2,5 @@ package ui
 
 import "embed"
 
-//go:embed index.html styles.css app.js fonts
+//go:embed index.html styles.css app.js fonts components
 var Assets embed.FS
