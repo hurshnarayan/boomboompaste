@@ -1259,14 +1259,30 @@ function syncCompareZoom() {
   }
 }
 
+function friendlyModelName(rawId) {
+  const clean = String(rawId || "").trim();
+  const match = clean.match(/^([^\s(]+)(?:\s*\(([^)]+)\))?/);
+  const slug = match ? match[1] : clean;
+  const tag = match && match[2] ? match[2].replace(/8x/i, "8×") : "";
+  const mObj = (state.models || []).find((m) => m.id.toLowerCase() === slug.toLowerCase());
+  const base = mObj ? mObj.label : slug;
+  return tag ? `${base} (${tag})` : base;
+}
+
 function formatEngineLine(r) {
   const parts = [];
   const note = String(r.upscaleNote || "").trim();
   const segments = note.split(/\s*·\s*/).filter(Boolean);
   for (const seg of segments) {
-    const m = seg.match(/^([^,]+?)\s+on\s+([^,]+)$/i);
+    const m = seg.match(/^([^,]+?)\s+on\s+([^,]+?)(?:,\s*(.+))?$/i);
     if (m) {
-      parts.push(m[1].trim(), m[2].trim());
+      parts.push(friendlyModelName(m[1]));
+      const gpu = m[2].trim().replace(/^Apple\s+/i, "");
+      if (gpu) parts.push(gpu);
+      if (m[3]) {
+        const pm = m[3].match(/(\d+\s+pass(?:es)?)/i);
+        if (pm) parts.push(pm[1].toLowerCase());
+      }
     } else if (/codeformer/i.test(seg)) {
       const wm = seg.match(/\(w=[\d.]+\)/i);
       parts.push(wm ? `Face AI ${wm[0]}` : "Face AI");
@@ -1278,11 +1294,16 @@ function formatEngineLine(r) {
       parts.push("Fast resize");
     } else if (/fallback/i.test(seg)) {
       parts.push("Fallback resize");
+    } else if (/^pass\s*#\d+$/i.test(seg)) {
+      parts.push(seg);
     } else {
       parts.push(seg);
     }
   }
-  parts.push(`${r.elapsedMs} ms`);
+  const timeStr = r.elapsedMs >= 1000
+    ? `${(r.elapsedMs / 1000).toFixed(1)}s`
+    : `${r.elapsedMs} ms`;
+  parts.push(timeStr);
   return parts.join(" · ");
 }
 
@@ -1417,12 +1438,17 @@ async function runProcess(variation = 0) {
   if (el.btnStudioRetry) el.btnStudioRetry.disabled = true;
   el.footerStatus.textContent = variation > 0 ? `Thinking (Pass #${variation + 1})...` : "Thinking...";
 
+  el.resultBlock.classList.add("hidden");
+  el.studioResultActions.classList.add("hidden");
+  el.compareAfter.classList.add("hidden");
+  el.compareLine.classList.add("hidden");
   setProgress(0);
   setDotVeils(true);
   if (state.studioMode && state.studioTool === "single") renderStudioSingle();
   el.compareProgress.classList.add("hidden");
   el.studioCompareProgress.classList.add("hidden");
   el.studioCompareStatus.classList.add("hidden");
+  let succeeded = false;
   try {
     const preCrop = isFullCrop(state.preCrop) ? null : state.preCrop;
     const resp = await new Promise((resolve, reject) => {
@@ -1447,11 +1473,18 @@ async function runProcess(variation = 0) {
     });
     setProgress(100);
     state.processing = false;
+    succeeded = true;
     showResult(resp);
   } catch (err) {
     state.processing = false;
     soundCue("error");
     const msg = err && err.message ? err.message : String(err);
+    if (state.hasResult && state.lastResp) {
+      el.resultBlock.classList.remove("hidden");
+      el.studioResultActions.classList.remove("hidden");
+      el.compareAfter.classList.remove("hidden");
+      el.compareLine.classList.remove("hidden");
+    }
     setFeedback("err", msg);
     el.footerStatus.textContent = "";
     triggerAttention(msg);
@@ -1460,12 +1493,13 @@ async function runProcess(variation = 0) {
     window.__bbpProcessDone = null;
     window.__bbpProcessFailed = null;
     el.compareProgress.classList.add("hidden");
-  syncCompareZoom();
     el.studioCompareProgress.classList.add("hidden");
     el.studioCompareStatus.classList.add("hidden");
     setDotVeils(false);
     setThinkingIndicators(false);
     state.processing = false;
+    syncCompareZoom();
+    if (!succeeded && state.studioMode && state.studioTool === "single") renderStudioSingle();
     el.btnRunActive.disabled = false;
     el.btnStudioRun.disabled = !state.hasImage;
     if (el.btnRetry) el.btnRetry.disabled = false;
@@ -1697,6 +1731,9 @@ function setProgress(pct, customStage) {
   if (el.compactDotStage) el.compactDotStage.textContent = cue;
   if (el.studioDotStage) el.studioDotStage.textContent = cue;
   if (el.peekThinkingLabel) el.peekThinkingLabel.textContent = `${cue} · ${p}%`;
+  if (state.processing) {
+    setFeedback("hint", `${cue} · ${p}%`);
+  }
 }
 
 window.__bbpProgress = (pct) => {
