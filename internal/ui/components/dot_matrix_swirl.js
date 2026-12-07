@@ -116,46 +116,42 @@
       const maxR = (w > 280 ? this.maxRadius : Math.min(this.maxRadius, 1.55)) * (this.boosted ? 1.12 : 1.0);
       const minR = this.minRadius;
 
-      // Full edge-to-edge grid with minimal inset so animation blends flush into the container.
-      const insetPad = 4;
+      // True edge-to-edge grid filling 100% of container canvas.
+      const insetPad = 2;
       const gridW = Math.max(24, w - insetPad * 2);
       const gridH = Math.max(24, h - insetPad * 2);
-      const startX = insetPad + (gridW % step) * 0.5 + step * 0.5;
-      const startY = insetPad + (gridH % step) * 0.5 + step * 0.5;
+      const startX = insetPad + (gridW % step) * 0.5;
+      const startY = insetPad + (gridH % step) * 0.5;
       const opacityMul = this.boosted ? this.boostAlpha : this.baseAlpha;
 
       const blobs = [
         {
-          x: 0.5 + 0.32 * Math.cos(t * 1.02) + 0.05 * Math.sin(t * 2.0),
-          y: 0.5 + 0.30 * Math.sin(t * 1.22),
-          sigSq: 0.095,
-          weight: 0.96,
+          x: 0.5 + 0.36 * Math.cos(t * 1.02) + 0.05 * Math.sin(t * 2.0),
+          y: 0.5 + 0.34 * Math.sin(t * 1.22),
+          sigSq: 0.11,
+          weight: 0.98,
         },
         {
-          x: 0.5 + 0.33 * Math.cos(-t * 0.84 + 2.1),
-          y: 0.5 + 0.29 * Math.sin(-t * 1.10 + 0.8) + 0.04 * Math.cos(t * 1.8),
-          sigSq: 0.088,
-          weight: 0.90,
+          x: 0.5 + 0.36 * Math.cos(-t * 0.84 + 2.1),
+          y: 0.5 + 0.33 * Math.sin(-t * 1.10 + 0.8) + 0.04 * Math.cos(t * 1.8),
+          sigSq: 0.10,
+          weight: 0.92,
         },
         {
-          x: 0.5 + 0.22 * Math.sin(t * 1.44 + 1.1),
-          y: 0.5 + 0.24 * Math.cos(-t * 1.16 + 2.5),
-          sigSq: 0.072,
-          weight: 0.84,
+          x: 0.5 + 0.26 * Math.sin(t * 1.44 + 1.1),
+          y: 0.5 + 0.28 * Math.cos(-t * 1.16 + 2.5),
+          sigSq: 0.085,
+          weight: 0.86,
         },
       ];
 
-      for (let gx = startX; gx < w - insetPad; gx += step) {
+      for (let gx = startX; gx <= w - insetPad; gx += step) {
         const nx = (gx - insetPad) / gridW;
         const dxCenter = nx - 0.5;
-        const edgeX = Math.max(0, Math.min(1, (0.5 - Math.abs(dxCenter)) / 0.08));
 
-        for (let gy = startY; gy < h - insetPad; gy += step) {
+        for (let gy = startY; gy <= h - insetPad; gy += step) {
           const ny = (gy - insetPad) / gridH;
           const dyCenter = ny - 0.5;
-          const edgeY = Math.max(0, Math.min(1, (0.5 - Math.abs(dyCenter)) / 0.08));
-          const edgeFade = Math.min(1, Math.min(edgeX, edgeY));
-          if (edgeFade <= 0.02) continue;
 
           const rad = Math.hypot(dxCenter, dyCenter);
           const ang = Math.atan2(dyCenter, dxCenter);
@@ -170,20 +166,19 @@
             field += b.weight * Math.exp(-d2 / b.sigSq);
           }
 
-          field = field * (0.78 + 0.28 * swirl) + 0.05 * swirl;
-          const intensity = Math.min(1, Math.pow(Math.max(0, field * 0.68), 1.40)) * (0.28 + 0.72 * edgeFade);
+          field = field * (0.78 + 0.28 * swirl) + 0.06 * swirl;
+          const intensity = Math.min(1, Math.pow(Math.max(0, field * 0.72), 1.35));
 
           const wx = gx + Math.sin(t * 2.0 + gy * 0.04 + nx * 2.6) * (0.45 * intensity);
           const wy = gy + Math.cos(t * 1.8 + gx * 0.04 + ny * 2.6) * (0.45 * intensity);
           const r = minR + intensity * (maxR - minR);
 
-          // App palette: soft frosted slate dots at troughs -> icy periwinkle (#9EC1FF) -> pearl (#E4ECFF)
-          // with a gentle lavender-rose harmonic tint matching .thinking-dots & notch glow.
+          // App palette: muted slate baseline dots everywhere edge-to-edge -> #9EC1FF -> #E4ECFF
           const mist = 0.5 + 0.5 * Math.sin(ang + t * 1.3);
           const red = Math.round(145 + intensity * (75 + mist * 32));
           const green = Math.round(162 + intensity * (56 - mist * 18));
           const blue = Math.round(196 + intensity * 59);
-          const alpha = Math.min(1, (0.075 + intensity * 0.78) * opacityMul * edgeFade);
+          const alpha = Math.min(1, (0.14 + intensity * 0.78) * opacityMul);
 
           ctx.beginPath();
           ctx.arc(wx, wy, r, 0, Math.PI * 2);
