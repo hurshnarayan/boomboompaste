@@ -4,7 +4,7 @@ package winui
 
 /*
 #cgo darwin CFLAGS: -x objective-c -fobjc-arc -Wno-deprecated-declarations
-#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit -framework Carbon -framework UniformTypeIdentifiers
+#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit -framework Carbon -framework UniformTypeIdentifiers -framework QuartzCore
 
 #include <stdlib.h>
 #include "window_darwin.h"
@@ -17,6 +17,7 @@ extern void goBBPHotkey(void);
 import "C"
 
 import (
+	"encoding/json"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -189,6 +190,9 @@ func (nc *NotchController) SetOverlayInteractive(active bool) {
 	}
 	C.bbpNotchSetOverlayInteractive(nc.ptr, C.int(v))
 }
+func (nc *NotchController) SetArcZone(wingW int, wingH int) {
+	C.bbpNotchSetArcZone(nc.ptr, C.int(wingW), C.int(wingH))
+}
 
 func StyleNotchCanvas(_ unsafe.Pointer, _ int, _ int) {}
 func StartDrag(hwnd unsafe.Pointer)                    { C.bbpStartDrag(hwnd) }
@@ -196,6 +200,28 @@ func Minimize(hwnd unsafe.Pointer)                     { C.bbpMinimizeWindow(hwn
 
 func PickOpenImageFile(hwnd unsafe.Pointer) (string, bool) {
 	cPath := C.bbpPickOpenImageFile(hwnd)
+	if cPath == nil {
+		return "", false
+	}
+	defer C.free(unsafe.Pointer(cPath))
+	return C.GoString(cPath), true
+}
+
+func PickOpenImageFiles(hwnd unsafe.Pointer) ([]string, bool) {
+	cJSON := C.bbpPickOpenImageFiles(hwnd)
+	if cJSON == nil {
+		return nil, false
+	}
+	defer C.free(unsafe.Pointer(cJSON))
+	var paths []string
+	if err := json.Unmarshal([]byte(C.GoString(cJSON)), &paths); err != nil || len(paths) == 0 {
+		return nil, false
+	}
+	return paths, true
+}
+
+func PickOutputFolder(hwnd unsafe.Pointer) (string, bool) {
+	cPath := C.bbpPickOutputFolder(hwnd)
 	if cPath == nil {
 		return "", false
 	}
