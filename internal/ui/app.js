@@ -15,6 +15,14 @@ const state = {
   expanded: false,
   studioMode: false,
   studioTool: "single", // "single" | "stitch"
+  batch: { jobs: [], activeId: "", total: 0, queued: 0, running: 0, done: 0, failed: 0, overallPct: 0 },
+  wasBatchBusy: false,
+  lastActiveBatchId: "",
+  portalSlideDir: 0,
+  batchManualLock: false,
+  hoveringWing: false,
+  autoOrbitTimer: null,
+  autoAdvanceOnDoneTimer: null,
   singleStage: "precrop", // "precrop" | "compare" | "postcrop"
   pinned: false,
   upscaleMode: "auto",
@@ -66,6 +74,7 @@ const state = {
 
 const el = {
   notchCard: document.getElementById("notchCard"),
+  ferrisOrbitLayer: document.getElementById("ferrisOrbitLayer"),
   peekThinking: document.getElementById("peekThinking"),
   peekIdlePill: document.getElementById("peekIdlePill"),
   peekThinkingLabel: document.getElementById("peekThinkingLabel"),
@@ -93,18 +102,25 @@ const el = {
   compareWrap: document.getElementById("compareWrap"),
   imgBefore: document.getElementById("imgBefore"),
   compareAfter: document.getElementById("compareAfter"),
+  compactDotVeil: document.getElementById("compactDotVeil"),
+  compactDotStage: document.getElementById("compactDotStage"),
+  compactDotPct: document.getElementById("compactDotPct"),
   compareProgress: document.getElementById("compareProgress"),
   compareProgressFill: document.getElementById("compareProgressFill"),
   imgAfter: document.getElementById("imgAfter"),
   compareLine: document.getElementById("compareLine"),
-  tagBefore: document.getElementById("tagBefore"),
-  tagAfter: document.getElementById("tagAfter"),
   btnCompareScale: document.getElementById("btnCompareScale"),
   sourceMeta: document.getElementById("sourceMeta"),
+  btnBatchPrevCompact: document.getElementById("btnBatchPrevCompact"),
+  compactBatchBadge: document.getElementById("compactBatchBadge"),
+  btnBatchNextCompact: document.getElementById("btnBatchNextCompact"),
   btnCropQuick: document.getElementById("btnCropQuick"),
+  btnApplyAllCompact: document.getElementById("btnApplyAllCompact"),
+  btnSaveAllCompact: document.getElementById("btnSaveAllCompact"),
   activeRuleWrap: document.getElementById("activeRuleWrap"),
   ruleInputActive: document.getElementById("ruleInputActive"),
   btnRunActive: document.getElementById("btnRunActive"),
+  btnCancelCompact: document.getElementById("btnCancelCompact"),
   liveLine: document.getElementById("liveLine"),
   compactThinkingDots: document.getElementById("compactThinkingDots"),
   liveLineText: document.getElementById("liveLineText"),
@@ -140,6 +156,7 @@ const el = {
   btnCloseGuide: document.getElementById("btnCloseGuide"),
 
   btnPaste: document.getElementById("btnPaste"),
+  btnBatchPickCompact: document.getElementById("btnBatchPickCompact"),
   btnA4Quick: document.getElementById("btnA4Quick"),
   footerStatus: document.getElementById("footerStatus"),
   btnPresets: document.getElementById("btnPresets"),
@@ -154,6 +171,11 @@ const el = {
   stitchDragHeader: document.getElementById("stitchDragHeader"),
   btnStudioTopPick: document.getElementById("btnStudioTopPick"),
   btnStudioTopPaste: document.getElementById("btnStudioTopPaste"),
+  btnBatchPrevStudio: document.getElementById("btnBatchPrevStudio"),
+  studioBatchBadge: document.getElementById("studioBatchBadge"),
+  btnBatchNextStudio: document.getElementById("btnBatchNextStudio"),
+  btnApplyAllStudio: document.getElementById("btnApplyAllStudio"),
+  btnSaveAllStudio: document.getElementById("btnSaveAllStudio"),
   btnStudioPin: document.getElementById("btnStudioPin"),
   btnCollapse: document.getElementById("btnCollapse"),
   btnStudioSound: document.getElementById("btnStudioSound"),
@@ -164,6 +186,8 @@ const el = {
   studioPresetList: document.getElementById("studioPresetList"),
   paneSingle: document.getElementById("paneSingle"),
   paneStitch: document.getElementById("paneStitch"),
+  studioActiveGrid: document.querySelector("#activeView .active-grid"),
+  studioCanvas: document.querySelector("#paneSingle .studio-canvas"),
   studioSingleHeading: document.getElementById("studioSingleHeading"),
 
   singleStageTabs: document.getElementById("singleStageTabs"),
@@ -190,6 +214,9 @@ const el = {
   studioCompareAfter: document.getElementById("studioCompareAfter"),
   studioImgAfter: document.getElementById("studioImgAfter"),
   studioCompareLine: document.getElementById("studioCompareLine"),
+  studioDotVeil: document.getElementById("studioDotVeil"),
+  studioDotStage: document.getElementById("studioDotStage"),
+  studioDotPct: document.getElementById("studioDotPct"),
   studioCompareProgress: document.getElementById("studioCompareProgress"),
   studioCompareProgressFill: document.getElementById("studioCompareProgressFill"),
   studioCompareStatus: document.getElementById("studioCompareStatus"),
@@ -197,6 +224,7 @@ const el = {
   studioRuleWrap: document.getElementById("studioRuleWrap"),
   ruleInputStudio: document.getElementById("ruleInputStudio"),
   btnStudioRun: document.getElementById("btnStudioRun"),
+  btnCancelStudio: document.getElementById("btnCancelStudio"),
   studioResultActions: document.getElementById("studioResultActions"),
   btnStudioCopy: document.getElementById("btnStudioCopy"),
   btnStudioCopyLabel: document.getElementById("btnStudioCopyLabel"),
@@ -250,6 +278,7 @@ const el = {
   stitchRuleWrap: document.getElementById("stitchRuleWrap"),
   ruleInputStitch: document.getElementById("ruleInputStitch"),
   btnStitchRun: document.getElementById("btnStitchRun"),
+  btnCancelStitch: document.getElementById("btnCancelStitch"),
   stitchResultActions: document.getElementById("stitchResultActions"),
   btnStitchCopy: document.getElementById("btnStitchCopy"),
   btnStitchCopyLabel: document.getElementById("btnStitchCopyLabel"),
@@ -483,19 +512,59 @@ const slotCropCtrl = new CropController(
   }
 );
 
+function syncProcessingLock(anyProcessing) {
+  el.notchCard.classList.toggle("is-processing-lock", anyProcessing);
+  if (el.ferrisOrbitLayer) el.ferrisOrbitLayer.classList.toggle("is-processing-lock", anyProcessing);
+
+  el.notchCard.querySelectorAll("button, input").forEach((ctrl) => {
+    if (ctrl.classList.contains("cancel-allow")) {
+      ctrl.disabled = false;
+      return;
+    }
+    if (anyProcessing) {
+      if (!ctrl.dataset.wasDisabledSet) {
+        ctrl.dataset.wasDisabled = ctrl.disabled ? "1" : "0";
+        ctrl.dataset.wasDisabledSet = "1";
+      }
+      ctrl.disabled = true;
+    } else if (ctrl.dataset.wasDisabledSet === "1") {
+      ctrl.disabled = ctrl.dataset.wasDisabled === "1";
+      delete ctrl.dataset.wasDisabled;
+      delete ctrl.dataset.wasDisabledSet;
+    }
+  });
+
+  if (el.btnCancelCompact) el.btnCancelCompact.classList.toggle("hidden", !anyProcessing);
+  if (el.btnCancelStudio) el.btnCancelStudio.classList.toggle("hidden", !anyProcessing || state.studioTool === "stitch");
+  if (el.btnCancelStitch) el.btnCancelStitch.classList.toggle("hidden", !state.processing || state.studioTool !== "stitch");
+}
+
 function syncPeekVisuals() {
-  const showThinking = state.processing && !state.expanded;
-  const showAttention = !state.processing && state.attention && !state.expanded;
-  const showDone = !state.processing && !showAttention && state.bulging && !state.expanded;
+  const batchBusy = (state.batch.queued + state.batch.running) > 0;
+  const anyProcessing = state.processing || batchBusy;
+  const showThinking = anyProcessing && !state.expanded;
+  const showAttention = !anyProcessing && state.attention && !state.expanded;
+  const showDone = !anyProcessing && !showAttention && state.bulging && !state.expanded;
   const showIdle = !showThinking && !showAttention && !showDone;
 
-  el.notchCard.classList.toggle("processing", state.processing);
+  el.notchCard.classList.toggle("processing", anyProcessing);
   el.notchCard.classList.toggle("attention", showAttention);
   el.notchCard.classList.toggle("bulging", showDone);
   el.peekIdlePill.classList.toggle("hidden", !showIdle);
   el.peekThinking.classList.toggle("hidden", !showThinking);
   el.peekAttention.classList.toggle("hidden", !showAttention);
   el.peekDone.classList.toggle("hidden", !showDone);
+  syncProcessingLock(anyProcessing);
+
+  if (batchBusy && showThinking) {
+    const pct = Math.round(state.batch.overallPct || 0);
+    const curStep = Math.min((state.batch.done || 0) + 1, state.batch.total || 1);
+    el.peekThinkingLabel.textContent = `${stageLabelForPct(pct)} · ${curStep}/${state.batch.total} · ${pct}%`;
+  } else if (showThinking && !state.processing) {
+    el.peekThinkingLabel.textContent = "Analyzing image";
+  }
+
+  renderFerrisOrbit();
 
   if (window.bbpSetPeekSize) {
     if (showDone) {
@@ -503,7 +572,7 @@ function syncPeekVisuals() {
     } else if (showAttention) {
       window.bbpSetPeekSize(330, 38);
     } else if (showThinking) {
-      window.bbpSetPeekSize(284, 34);
+      window.bbpSetPeekSize(308, 34);
     } else {
       window.bbpSetPeekSize(96, 22);
     }
@@ -577,6 +646,8 @@ window.__setNotchExpanded = function (open) {
     if (changed) soundCue("hover");
   }
   syncPeekVisuals();
+  syncArcZone(currentCardWidth());
+  syncAutoOrbitLoop();
 };
 
 function setPinned(next, syncNative = true) {
@@ -738,11 +809,79 @@ function applyPreset(p) {
   if (state.hasImage) runProcess();
 }
 
+function commitRuleFromVisibleInput() {
+  const activeInp = state.studioMode
+    ? el.ruleInputStudio
+    : state.hasImage
+      ? el.ruleInputActive
+      : el.ruleInputIdle;
+  if (activeInp && activeInp.value.trim() !== "") {
+    syncRuleInputs(activeInp.value);
+  }
+  return state.ruleText;
+}
+
+function currentProcessOptions(variation = 0) {
+  const ruleText = commitRuleFromVisibleInput();
+  return {
+    ruleText,
+    modelId: state.modelId,
+    ttaMode: state.ttaMode === "on",
+    upscaleMode: state.upscaleMode,
+    fitMode: state.fitMode,
+    focusX: 0.5,
+    focusY: 0.36,
+    preCrop: isFullCrop(state.preCrop) ? null : state.preCrop,
+    rotateDeg: state.rotateDeg,
+    removeBg: state.removeBG,
+    faceRestore: state.faceRestore,
+    variation,
+  };
+}
+
+function orbitMaxSide() {
+  return state.studioMode ? 1 : 2;
+}
+
+function orbitXOffset(cardW, absStep) {
+  const half = (cardW || 548) / 2;
+  const maxByViewport = Math.max(half + 78, Math.floor(window.innerWidth / 2) - 78);
+  const raw = half + 84 + (absStep - 1) * 44;
+  return Math.min(raw, maxByViewport);
+}
+
+function orbitBaseY() {
+  return state.studioMode ? 216 : 92;
+}
+
+function orbitWallX(cardW) {
+  const half = (cardW || 548) / 2;
+  return Math.max(96, half - 32);
+}
+
+function currentCardWidth() {
+  if (state.studioMode) return 840;
+  return 548;
+}
+
+function syncArcZone(cardW) {
+  if (!window.bbpSetArcZone) return;
+  const n = (state.batch && state.batch.total) || 0;
+  if (!state.expanded || n <= 1 || state.studioTool === "stitch") {
+    window.bbpSetArcZone(0, 0);
+    return;
+  }
+  const maxStep = Math.min(orbitMaxSide(), Math.floor(n / 2));
+  const outerX = orbitXOffset(cardW, Math.max(1, maxStep));
+  const wingW = Math.min(window.innerWidth, Math.round((outerX + 80) * 2));
+  const wingH = state.studioMode ? 330 : 225;
+  window.bbpSetArcZone(wingW, wingH);
+}
+
 function syncCardDimensions() {
-  let w = 548;
+  const w = currentCardWidth();
   let h = state.hasImage ? 286 : 198;
   if (state.studioMode) {
-    w = 840;
     h = 596;
   } else {
     if (!state.hasImage && !el.idleFeedback.classList.contains("hidden")) h += 32;
@@ -752,6 +891,7 @@ function syncCardDimensions() {
   document.documentElement.style.setProperty("--card-w", w + "px");
   document.documentElement.style.setProperty("--card-h", h + "px");
   window.bbpResize(w, h);
+  syncArcZone(w);
 }
 
 function updateInteractionLock() {
@@ -766,11 +906,13 @@ function setStudioTool(tool) {
   el.paneSingle.classList.toggle("hidden", state.studioTool !== "single");
   el.paneStitch.classList.toggle("hidden", state.studioTool !== "stitch");
   renderPresets();
+  syncCardDimensions();
   if (state.studioTool === "single") {
     renderStudioSingle();
   } else {
     renderStitchPreview();
   }
+  renderFerrisOrbit();
 }
 
 function setStudioMode(open, tool) {
@@ -785,6 +927,13 @@ function setStudioMode(open, tool) {
   }
   syncCardDimensions();
   updateInteractionLock();
+  renderFerrisOrbit();
+  if (state.dotSwirlStudio && el.studioDotVeil && !el.studioDotVeil.classList.contains("hidden")) {
+    requestAnimationFrame(() => state.dotSwirlStudio.resize());
+  }
+  if (state.dotSwirlCompact && el.compactDotVeil && !el.compactDotVeil.classList.contains("hidden")) {
+    requestAnimationFrame(() => state.dotSwirlCompact.resize());
+  }
 }
 
 function setSingleStage(stage) {
@@ -842,7 +991,50 @@ function setThinkingIndicators(on) {
   el.stitchThinkingDots.classList.toggle("hidden", !on);
 }
 
-function resetSingleToInitial() {
+function ensureDotSwirls() {
+  if (typeof window.DotMatrixSwirlOverlay !== "function") return;
+  if (!state.dotSwirlCompact && el.compactDotVeil) {
+    state.dotSwirlCompact = new window.DotMatrixSwirlOverlay(el.compactDotVeil, {
+      spacing: 9.5,
+      minRadius: 0.40,
+      maxRadius: 1.62,
+    });
+  }
+  if (!state.dotSwirlStudio && el.studioDotVeil) {
+    state.dotSwirlStudio = new window.DotMatrixSwirlOverlay(el.studioDotVeil, {
+      spacing: 12,
+      minRadius: 0.45,
+      maxRadius: 1.85,
+    });
+  }
+}
+
+function setDotVeils(on) {
+  const active = Boolean(on);
+  ensureDotSwirls();
+  if (el.compactDotVeil) el.compactDotVeil.classList.toggle("hidden", !active);
+  if (el.studioDotVeil) el.studioDotVeil.classList.toggle("hidden", !active);
+  if (el.compareWrap) el.compareWrap.classList.toggle("is-processing-img", active);
+  if (el.studioCompareWrap) el.studioCompareWrap.classList.toggle("is-processing-img", active);
+
+  if (state.dotSwirlCompact) {
+    if (active) state.dotSwirlCompact.start();
+    else state.dotSwirlCompact.stop();
+  }
+  if (state.dotSwirlStudio) {
+    if (active) state.dotSwirlStudio.start();
+    else state.dotSwirlStudio.stop();
+  }
+}
+
+function resetSingleToInitial(skipBatchRemove = false) {
+  if (!skipBatchRemove && state.batch && state.batch.total > 0) {
+    const active = activeBatchJob();
+    if (active) {
+      window.bbpRemoveBatchJob(active.id).then(applyBatchSnapshot).catch(() => {});
+      return;
+    }
+  }
   clearDoneBulge();
   state.hasImage = false;
   state.hasResult = false;
@@ -854,6 +1046,8 @@ function resetSingleToInitial() {
   state.variation = 0;
   state.waitingForInput = false;
   state.singleStage = "precrop";
+  state.lastActiveBatchId = "";
+  state._hydratedJobKey = "";
 
   el.btnResetCompact.classList.add("hidden");
   el.btnResetSingle.classList.add("hidden");
@@ -865,9 +1059,13 @@ function resetSingleToInitial() {
   el.studioChecksLine.innerHTML = "";
   el.compareAfter.classList.add("hidden");
   el.compareLine.classList.add("hidden");
-  el.tagBefore.classList.add("hidden");
-  el.tagAfter.classList.add("hidden");
+  clearCompareGestures();
   el.compareProgress.classList.add("hidden");
+  el.studioCompareProgress.classList.add("hidden");
+  el.studioCompareStatus.classList.add("hidden");
+  setDotVeils(false);
+  setThinkingIndicators(false);
+  syncBatchControls();
   syncCompareZoom();
   el.imgBefore.removeAttribute("src");
   el.imgAfter.removeAttribute("src");
@@ -919,16 +1117,18 @@ function resetStitchToInitial() {
 
 function renderStudioSingle() {
   const hasImg = state.hasImage && state.sourceInfo;
+  const batchBusy = state.batch && (state.batch.queued + state.batch.running) > 0;
+  const anyProcessing = state.processing || batchBusy;
   el.studioSingleEmpty.classList.toggle("hidden", hasImg);
   el.studioSingleHeading.classList.toggle("hidden", hasImg);
   el.singleStageTabs.classList.toggle("hidden", !hasImg);
   el.btnResetSingle.classList.toggle("hidden", !hasImg);
-  el.cropToolbar.classList.toggle("hidden", !hasImg || state.singleStage === "compare");
-  el.btnStudioRun.disabled = !hasImg || state.processing;
+  el.cropToolbar.classList.toggle("hidden", !hasImg || anyProcessing || state.singleStage === "compare");
+  el.btnStudioRun.disabled = !hasImg || anyProcessing;
 
   el.singleStageTabs.querySelectorAll(".seg-btn").forEach((b) => {
     const needResult = b.dataset.stage === "compare" || b.dataset.stage === "postcrop";
-    b.disabled = needResult && !state.hasResult;
+    b.disabled = anyProcessing || (needResult && !state.hasResult);
   });
 
   if (!hasImg) {
@@ -938,13 +1138,27 @@ function renderStudioSingle() {
     return;
   }
 
+  if (anyProcessing) {
+    el.singleCropStage.classList.add("hidden");
+    el.studioCompareStage.classList.remove("hidden");
+    el.studioImgBefore.src = state.sourceInfo.previewUrl;
+    el.studioCompareAfter.classList.add("hidden");
+    el.studioCompareLine.classList.add("hidden");
+    el.studioCompareZoomBar.classList.add("hidden");
+    el.btnStudioRun.textContent = "Fixing";
+    return;
+  }
+
   if (state.singleStage === "compare" && state.hasResult && state.lastResp) {
     el.singleCropStage.classList.add("hidden");
     el.studioCompareStage.classList.remove("hidden");
+    el.studioCompareAfter.classList.remove("hidden");
+    el.studioCompareLine.classList.remove("hidden");
     el.studioImgBefore.src = state.lastResp.beforePreviewUrl || state.sourceInfo.previewUrl;
     el.studioImgAfter.src = state.lastResp.outputPreviewUrl;
     syncCompareZoom();
-    applySplit(state.splitPct);
+    clearCompareGestures();
+    applySplit(0);
     el.btnStudioRun.textContent = "Fix";
     return;
   }
@@ -998,8 +1212,7 @@ function showSource(info) {
   el.imgAfter.removeAttribute("src");
   el.compareAfter.classList.add("hidden");
   el.compareLine.classList.add("hidden");
-  el.tagBefore.classList.add("hidden");
-  el.tagAfter.classList.add("hidden");
+  clearCompareGestures();
 
   el.sourceMeta.textContent = `${info.fileName} · ${info.width}×${info.height}`;
   el.footerStatus.textContent = "";
@@ -1011,8 +1224,20 @@ function showSource(info) {
   window.bbpSetExpanded(true);
 }
 
+function clearCompareGestures() {
+  if (state._swipeWheelTimer) {
+    clearTimeout(state._swipeWheelTimer);
+    state._swipeWheelTimer = null;
+  }
+  [el.compareWrap, el.studioCompareWrap].forEach((w) => {
+    if (!w) return;
+    w.classList.remove("is-swiping", "show-edge-before", "show-edge-after", "is-holding-before");
+    delete w._edgeSwipe;
+  });
+}
+
 function applySplit(pct) {
-  const clamped = Math.max(4, Math.min(96, pct));
+  const clamped = Math.max(0, Math.min(100, pct));
   state.splitPct = clamped;
   el.compareAfter.style.clipPath = `inset(0 0 0 ${clamped}%)`;
   el.compareLine.style.left = `${clamped}%`;
@@ -1083,12 +1308,11 @@ function showResult(resp) {
   el.compareAfter.classList.remove("hidden");
   el.imgAfter.src = resp.outputPreviewUrl;
   el.compareLine.classList.remove("hidden");
-  el.tagBefore.classList.remove("hidden");
-  el.tagAfter.classList.remove("hidden");
   const isSmallOut = r.outputWidth < 180 || r.outputHeight < 180;
   state.compareZoom = isSmallOut ? "actual" : "fit";
   syncCompareZoom();
-  applySplit(50);
+  clearCompareGestures();
+  applySplit(0);
 
   renderChecksInto(el.checksLine, r.checks, true);
   renderChecksInto(el.studioChecksLine, r.checks, true);
@@ -1128,18 +1352,19 @@ function showResult(resp) {
 
 async function runPostCrop() {
   if (!state.hasResult || state.processing) return;
+  const ruleText = commitRuleFromVisibleInput();
   clearDoneBulge();
   state.processing = true;
   setThinkingIndicators(true);
   el.btnStudioRun.disabled = true;
   el.btnStudioRun.textContent = "Applying";
-  el.peekThinkingLabel.textContent = "Thinking";
+  setProgress(0, "Applying crop");
   syncPeekVisuals();
   soundCue("start");
   try {
     const resp = await window.bbpPostCrop({
       crop: state.postCrop,
-      ruleText: state.ruleText,
+      ruleText,
     });
     state.processing = false;
     showResult(resp);
@@ -1158,6 +1383,9 @@ async function runPostCrop() {
 }
 
 async function runProcess(variation = 0) {
+  if (state.batch && state.batch.total > 0 && state.studioTool !== "stitch") {
+    return rerunActiveBatchJob(variation > 0);
+  }
   if (state.processing) return;
   if (variation === 0 && state.studioMode && state.studioTool === "single" && state.singleStage === "postcrop") {
     return runPostCrop();
@@ -1172,11 +1400,12 @@ async function runProcess(variation = 0) {
   }
 
   clearDoneBulge();
+  const ruleText = commitRuleFromVisibleInput();
   state.waitingForInput = false;
   state.processing = true;
   updateInteractionLock();
   setThinkingIndicators(true);
-  el.peekThinkingLabel.textContent = "Thinking";
+  setProgress(0);
   syncPeekVisuals();
   soundCue("start");
 
@@ -1189,10 +1418,11 @@ async function runProcess(variation = 0) {
   el.footerStatus.textContent = variation > 0 ? `Thinking (Pass #${variation + 1})...` : "Thinking...";
 
   setProgress(0);
-  el.compareProgress.classList.remove("hidden");
-  el.studioCompareProgress.classList.remove("hidden");
-  el.studioCompareStatus.textContent = variation > 0 ? `Rerunning Pass #${variation + 1}...` : "Processing...";
-  el.studioCompareStatus.classList.remove("hidden");
+  setDotVeils(true);
+  if (state.studioMode && state.studioTool === "single") renderStudioSingle();
+  el.compareProgress.classList.add("hidden");
+  el.studioCompareProgress.classList.add("hidden");
+  el.studioCompareStatus.classList.add("hidden");
   try {
     const preCrop = isFullCrop(state.preCrop) ? null : state.preCrop;
     const resp = await new Promise((resolve, reject) => {
@@ -1200,7 +1430,7 @@ async function runProcess(variation = 0) {
       window.__bbpProcessFailed = (msg) => reject(new Error(msg));
       window
         .bbpStartProcess({
-          ruleText: state.ruleText,
+          ruleText,
           modelId: state.modelId,
           ttaMode: state.ttaMode === "on",
           upscaleMode: state.upscaleMode,
@@ -1233,6 +1463,7 @@ async function runProcess(variation = 0) {
   syncCompareZoom();
     el.studioCompareProgress.classList.add("hidden");
     el.studioCompareStatus.classList.add("hidden");
+    setDotVeils(false);
     setThinkingIndicators(false);
     state.processing = false;
     el.btnRunActive.disabled = false;
@@ -1360,7 +1591,7 @@ async function runStitchA4() {
   clearDoneBulge();
   state.processing = true;
   setThinkingIndicators(true);
-  el.peekThinkingLabel.textContent = "Thinking";
+  setProgress(0, "Stitching A4 sheet");
   syncPeekVisuals();
   soundCue("start");
   el.btnStitchRun.disabled = true;
@@ -1448,20 +1679,30 @@ async function loadImageFile(file) {
   }
 }
 
-function setProgress(pct) {
-  el.compareProgressFill.style.width = pct + "%";
-  el.studioCompareProgressFill.style.width = pct + "%";
+function stageLabelForPct(p) {
+  if (p < 15) return "Analyzing image";
+  if (p < 42) return "Sketching detail";
+  if (p < 74) return "Enhancing edges";
+  if (p < 95) return "Rebuilding clarity";
+  return "Finalizing output";
+}
+
+function setProgress(pct, customStage) {
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  el.compareProgressFill.style.width = p + "%";
+  el.studioCompareProgressFill.style.width = p + "%";
+  if (el.compactDotPct) el.compactDotPct.textContent = p + "%";
+  if (el.studioDotPct) el.studioDotPct.textContent = p + "%";
+  const cue = customStage || stageLabelForPct(p);
+  if (el.compactDotStage) el.compactDotStage.textContent = cue;
+  if (el.studioDotStage) el.studioDotStage.textContent = cue;
+  if (el.peekThinkingLabel) el.peekThinkingLabel.textContent = `${cue} · ${p}%`;
 }
 
 window.__bbpProgress = (pct) => {
   if (!state.processing) return;
   setProgress(pct);
-  el.peekThinkingLabel.textContent = `Thinking · ${pct}%`;
-  el.footerStatus.textContent = pct < 100 ? `Upscayl rebuilding detail · ${pct}%` : "Finalizing output...";
-  if (el.studioCompareStatus) {
-    const passTag = state.variation > 0 ? `Pass #${state.variation + 1} · ` : "";
-    el.studioCompareStatus.textContent = pct < 100 ? `${passTag}Rebuilding · ${pct}%` : `${passTag}Finalizing...`;
-  }
+  el.footerStatus.textContent = pct < 100 ? `${stageLabelForPct(pct)} · ${pct}%` : "Finalizing output...";
 };
 
 async function handlePaste() {
@@ -1476,7 +1717,12 @@ async function handlePaste() {
 
 async function handleCopyAgain(btn, lbl) {
   try {
-    await window.bbpCopyAgain();
+    const j = state.batch && state.batch.total > 0 && state.studioTool !== "stitch" ? activeBatchJob() : null;
+    if (j) {
+      await window.bbpCopyBatchJob(j.id);
+    } else {
+      await window.bbpCopyAgain();
+    }
     btn.classList.remove("primary");
     btn.classList.add("copied");
     lbl.textContent = "Copied";
@@ -1518,8 +1764,9 @@ async function flushForSystemDialog(actionFn, onDone, reopenAfter = true) {
 }
 
 async function handleSaveAs() {
+  const j = state.batch && state.batch.total > 0 && state.studioTool !== "stitch" ? activeBatchJob() : null;
   await flushForSystemDialog(
-    () => window.bbpSaveAs(),
+    () => (j ? window.bbpSaveBatchJob(j.id) : window.bbpSaveAs()),
     (saved) => {
       el.footerStatus.textContent = "Saved to " + saved;
       soundCue("copy");
@@ -1529,8 +1776,9 @@ async function handleSaveAs() {
 }
 
 async function handleRevealOutput() {
+  const j = state.batch && state.batch.total > 0 && state.studioTool !== "stitch" ? activeBatchJob() : null;
   await flushForSystemDialog(
-    () => window.bbpRevealOutput(),
+    () => (j ? window.bbpRevealBatchJob(j.id) : window.bbpRevealOutput()),
     null,
     false,
   );
@@ -1661,6 +1909,84 @@ function wireEvents() {
   el.navSingle.addEventListener("click", () => setStudioTool("single"));
   el.navStitch.addEventListener("click", () => setStudioTool("stitch"));
 
+  const pickBatch = async () => {
+    await flushForSystemDialog(
+      () => window.bbpPickBatchFiles(currentProcessOptions(0)),
+      (snap) => {
+        if (snap) {
+          state.batchManualLock = false;
+          state._pendingSelectId = "";
+          applyBatchSnapshot(snap);
+        }
+        soundCue("drop");
+      },
+      true,
+    );
+  };
+  if (el.btnBatchPickCompact) el.btnBatchPickCompact.addEventListener("click", pickBatch);
+
+  const applyAllBatch = async () => {
+    if (!state.batch || state.batch.total === 0) return;
+    try {
+      state.batchManualLock = false;
+      const snap = await window.bbpApplyRuleToBatch(currentProcessOptions(0));
+      applyBatchSnapshot(snap);
+      soundCue("start");
+    } catch (err) {
+      setFeedback("err", String(err));
+      soundCue("error");
+    }
+  };
+  if (el.btnApplyAllCompact) el.btnApplyAllCompact.addEventListener("click", applyAllBatch);
+  if (el.btnApplyAllStudio) el.btnApplyAllStudio.addEventListener("click", applyAllBatch);
+
+  const saveAllBatch = async () => {
+    if (!state.batch || state.batch.done === 0) return;
+    await flushForSystemDialog(
+      () => window.bbpSaveAllBatch(),
+      (res) => {
+        if (res) {
+          el.footerStatus.textContent = `Saved ${res.count} file(s) to ${res.dir}`;
+          soundCue("copy");
+        }
+      },
+      true,
+    );
+  };
+  if (el.btnSaveAllCompact) el.btnSaveAllCompact.addEventListener("click", saveAllBatch);
+  if (el.btnSaveAllStudio) el.btnSaveAllStudio.addEventListener("click", saveAllBatch);
+
+  [el.btnBatchPrevCompact, el.btnBatchPrevStudio].forEach((b) => {
+    if (b) b.addEventListener("click", () => rotateFerris(-1, 0, false));
+  });
+  [el.btnBatchNextCompact, el.btnBatchNextStudio].forEach((b) => {
+    if (b) b.addEventListener("click", () => rotateFerris(1, 0, false));
+  });
+  [el.btnCancelCompact, el.btnCancelStudio, el.btnCancelStitch].forEach((b) => {
+    if (b) b.addEventListener("click", cancelActiveWork);
+  });
+
+  if (el.ferrisOrbitLayer) {
+    el.ferrisOrbitLayer.addEventListener("mouseleave", () => {
+      state.hoveringWing = false;
+    });
+  }
+
+  [el.ferrisOrbitLayer, el.notchCard].forEach((zone) => {
+    if (!zone) return;
+    zone.addEventListener("wheel", (e) => {
+      if (state.processing || (state.batch && (state.batch.queued + state.batch.running) > 0)) return;
+      if (!state.batch || state.batch.total <= 1 || state.studioTool === "stitch") return;
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 16) return;
+      e.preventDefault();
+      if (!state._ferrisWheelThrottle) {
+        state._ferrisWheelThrottle = true;
+        rotateFerris(e.deltaX > 0 ? 1 : -1, 0, false);
+        setTimeout(() => { state._ferrisWheelThrottle = false; }, 190);
+      }
+    }, { passive: false });
+  });
+
   el.btnOptions.addEventListener("click", () => {
     const show = el.optionsDrawer.classList.contains("hidden");
     el.optionsDrawer.classList.toggle("hidden", !show);
@@ -1722,24 +2048,36 @@ function wireEvents() {
       el.notchCard.classList.remove("drag-over");
     });
   });
-  document.addEventListener("drop", (e) => {
+  document.addEventListener("drop", async (e) => {
+    if (state.processing || (state.batch && (state.batch.queued + state.batch.running) > 0)) return;
     const files = Array.from(e.dataTransfer?.files || []);
-    if (files.length >= 2) {
-      setStudioMode(true, "stitch");
-      loadSlotFile("front", files[0]);
-      loadSlotFile("back", files[1]);
+    if (files.length === 0) return;
+
+    if (state.studioMode && state.studioTool === "stitch") {
+      if (files.length >= 2) {
+        loadSlotFile("front", files[0]);
+        loadSlotFile("back", files[1]);
+      } else {
+        loadSlotFile(state.stitch.front ? "back" : "front", files[0]);
+      }
       return;
     }
-    if (files[0]) {
-      if (state.studioMode && state.studioTool === "stitch") {
-        loadSlotFile(state.stitch.front ? "back" : "front", files[0]);
-      } else {
-        loadImageFile(files[0]);
-      }
+
+    if (files.length >= 2 || (state.batch && state.batch.total > 0)) {
+      await enqueueDroppedFiles(files);
+      return;
     }
+
+    loadImageFile(files[0]);
   });
 
   document.addEventListener("keydown", (e) => {
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && state.batch && state.batch.total > 1 && state.studioTool !== "stitch" && !e.target.closest("input")) {
+      if (state.processing || (state.batch.queued + state.batch.running) > 0) return;
+      e.preventDefault();
+      rotateFerris(e.key === "ArrowRight" ? 1 : -1, 0, false);
+      return;
+    }
     if (e.key === "Escape") {
       if (state.modelModalOpen) {
         e.preventDefault();
@@ -1759,6 +2097,7 @@ function wireEvents() {
   });
 
   document.addEventListener("paste", async (e) => {
+    if (state.processing || (state.batch && (state.batch.queued + state.batch.running) > 0)) return;
     const items = e.clipboardData?.items || [];
     for (const item of items) {
       if (item.type && item.type.startsWith("image/")) {
@@ -1780,15 +2119,22 @@ function wireEvents() {
   });
 
   [el.ruleInputIdle, el.ruleInputActive, el.ruleInputStudio].forEach((inp) => {
-    inp.addEventListener("input", () => {
+    if (!inp) return;
+    const onRuleEdit = () => {
       syncRuleInputs(inp.value);
       validateRuleLive();
       renderPresets();
-    });
+    };
+    inp.addEventListener("input", onRuleEdit);
+    inp.addEventListener("change", onRuleEdit);
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
         inp.blur();
+        if (state.batch && state.batch.total > 0 && state.studioTool !== "stitch") {
+          rerunActiveBatchJob(false);
+          return;
+        }
         if (state.hasImage) {
           runProcess();
         } else {
@@ -1869,19 +2215,90 @@ function wireEvents() {
     });
   });
 
-  // Split compare sliders (compact + studio)
-  let draggingSplit = null;
+  // Swipe-to-compare (left/right drag or trackpad swipe) + Hold-to-view-original
+  let compareGesture = null;
+  const syncEdgeLabelInset = (wrapEl) => {
+    if (!wrapEl) return;
+    const inset = wrapEl === el.studioCompareWrap ? 40 : 20;
+    wrapEl.style.setProperty("--edge-in", `${inset}px`);
+  };
   const updateSplit = (wrapEl, clientX) => {
     const rect = wrapEl.getBoundingClientRect();
-    applySplit(((clientX - rect.left) / rect.width) * 100);
+    const rawPct = ((clientX - rect.left) / Math.max(1, rect.width)) * 100;
+    applySplit(Math.max(2, Math.min(98, rawPct)));
   };
-  el.compareWrap.addEventListener("mousedown", (e) => {
-    if (!state.hasResult || e.target.closest("#btnCompareScale")) return;
+  const trackEdgeReveal = (wrapEl, dx) => {
+    if (Math.abs(dx) < 0.5) return;
+    syncEdgeLabelInset(wrapEl);
+    if (!wrapEl._edgeSwipe) {
+      wrapEl._edgeSwipe = { dir: 0, travel: 0, activeEdge: "" };
+    }
+    const st = wrapEl._edgeSwipe;
+    const d = dx > 0 ? 1 : -1;
+    if (st.dir !== d) {
+      st.dir = d;
+      st.travel = Math.abs(dx);
+    } else {
+      st.travel += Math.abs(dx);
+    }
+    const threshold = st.activeEdge ? 14 : 18;
+    if (st.travel >= threshold) {
+      const nextEdge = d > 0 ? "before" : "after";
+      if (st.activeEdge !== nextEdge) {
+        st.activeEdge = nextEdge;
+        wrapEl.classList.toggle("show-edge-before", nextEdge === "before");
+        wrapEl.classList.toggle("show-edge-after", nextEdge === "after");
+      }
+    }
+  };
+  const startCompareGesture = (wrapEl, e) => {
+    const busyNow = state.processing || (state.batch && (state.batch.queued + state.batch.running) > 0);
+    if (!state.hasResult || busyNow || e.target.closest("#btnCompareScale")) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
-    draggingSplit = el.compareWrap;
-    updateSplit(el.compareWrap, e.clientX);
+    clearCompareGestures();
+    syncEdgeLabelInset(wrapEl);
+    const g = {
+      wrap: wrapEl,
+      downX: e.clientX,
+      lastX: e.clientX,
+      moved: false,
+      holdTimer: setTimeout(() => {
+        if (compareGesture === g && !g.moved) {
+          wrapEl.classList.add("is-holding-before");
+        }
+      }, 95),
+    };
+    compareGesture = g;
+  };
+  el.compareWrap.addEventListener("mousedown", (e) => startCompareGesture(el.compareWrap, e));
+  el.studioCompareWrap.addEventListener("mousedown", (e) => startCompareGesture(el.studioCompareWrap, e));
+
+  [el.compareWrap, el.studioCompareWrap].forEach((wrap) => {
+    wrap.addEventListener("wheel", (e) => {
+      const busyNow = state.processing || (state.batch && (state.batch.queued + state.batch.running) > 0);
+      if (!state.hasResult || busyNow) return;
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const base = wrap.classList.contains("is-swiping") ? state.splitPct : 50;
+      const step = e.deltaX * 0.35;
+      const next = Math.max(2, Math.min(98, base + step));
+      wrap.classList.remove("is-holding-before");
+      wrap.classList.add("is-swiping");
+      trackEdgeReveal(wrap, e.deltaX);
+      applySplit(next);
+      if (state._swipeWheelTimer) clearTimeout(state._swipeWheelTimer);
+      state._swipeWheelTimer = setTimeout(() => {
+        state._swipeWheelTimer = null;
+        clearCompareGestures();
+        applySplit(0);
+      }, 480);
+    }, { passive: false });
+    wrap.addEventListener("selectstart", (e) => e.preventDefault());
+    wrap.addEventListener("dragstart", (e) => e.preventDefault());
   });
+
   el.btnCompareScale.addEventListener("mousedown", (e) => e.stopPropagation());
   el.btnCompareScale.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1894,25 +2311,33 @@ function wireEvents() {
       syncCompareZoom();
     });
   });
-  el.studioCompareWrap.addEventListener("mousedown", (e) => {
-    if (!state.hasResult) return;
-    e.preventDefault();
-    window.getSelection()?.removeAllRanges();
-    draggingSplit = el.studioCompareWrap;
-    updateSplit(el.studioCompareWrap, e.clientX);
-  });
-  [el.compareWrap, el.studioCompareWrap].forEach((wrap) => {
-    wrap.addEventListener("selectstart", (e) => e.preventDefault());
-    wrap.addEventListener("dragstart", (e) => e.preventDefault());
-  });
+
   window.addEventListener("mousemove", (e) => {
-    if (draggingSplit) {
-      e.preventDefault();
-      updateSplit(draggingSplit, e.clientX);
+    if (!compareGesture) return;
+    e.preventDefault();
+    const g = compareGesture;
+    if (!g.moved && Math.abs(e.clientX - g.downX) > 4) {
+      g.moved = true;
+      if (g.holdTimer) {
+        clearTimeout(g.holdTimer);
+        g.holdTimer = null;
+      }
+      g.wrap.classList.remove("is-holding-before");
+      g.wrap.classList.add("is-swiping");
+      trackEdgeReveal(g.wrap, e.clientX - g.downX);
+    }
+    if (g.moved) {
+      trackEdgeReveal(g.wrap, e.clientX - g.lastX);
+      g.lastX = e.clientX;
+      updateSplit(g.wrap, e.clientX);
     }
   });
   window.addEventListener("mouseup", () => {
-    draggingSplit = null;
+    if (!compareGesture) return;
+    if (compareGesture.holdTimer) clearTimeout(compareGesture.holdTimer);
+    compareGesture = null;
+    clearCompareGestures();
+    applySplit(0);
   });
 
   // Result actions
@@ -2432,8 +2857,645 @@ async function init() {
   await validateRuleLive();
   await validateStitchRuleLive();
   wireEvents();
+  connectBatchEvents();
   syncCardDimensions();
   syncPeekVisuals();
 }
+
+// ============================================================
+// Exterior Arc Ferris Wheel & Centered Portal Viewport
+// ============================================================
+const orbitCardEls = new Map();
+
+async function enqueueDroppedFiles(files) {
+  try {
+    const items = [];
+    for (const f of files) {
+      if (f.type && !f.type.startsWith("image/") && !/\.(jpe?g|png|webp|bmp|gif|tiff?)$/i.test(f.name || "")) {
+        continue;
+      }
+      const dataURL = await loadFileAsDataURL(f);
+      items.push({ fileName: f.name || "image.png", dataURL });
+    }
+    if (items.length === 0) return;
+    state.batchManualLock = false;
+    state._pendingSelectId = "";
+    const snap = await window.bbpAddBatchFiles(items, currentProcessOptions(0));
+    applyBatchSnapshot(snap);
+    window.bbpSetExpanded(true);
+    soundCue("drop");
+  } catch (err) {
+    setFeedback("err", String(err));
+    soundCue("error");
+  }
+}
+
+function activeBatchJob() {
+  const jobs = (state.batch && state.batch.jobs) || [];
+  if (!jobs.length) return null;
+  return jobs.find((j) => j.id === state.batch.activeId) || jobs[0];
+}
+
+async function rerunActiveBatchJob(nextVar) {
+  const j = activeBatchJob();
+  if (!j) return;
+  try {
+    const snap = await window.bbpRerunBatchJob(j.id, currentProcessOptions(0), Boolean(nextVar));
+    applyBatchSnapshot(snap);
+    soundCue("start");
+  } catch (err) {
+    setFeedback("err", String(err));
+    soundCue("error");
+  }
+}
+
+function capturePortalSnapshot() {
+  const pickSrc = (imgA, imgB) => (imgA && imgA.getAttribute("src")) || (imgB && imgB.getAttribute("src")) || "";
+  return {
+    compactUrl: pickSrc(el.imgAfter, el.imgBefore),
+    studioUrl: pickSrc(el.studioImgAfter, el.studioImgBefore),
+  };
+}
+
+function animateWrapPortal(wrapEl, incomingEls, ghostUrl, enterDir) {
+  if (!wrapEl || !enterDir) return;
+  const dur = 380;
+  const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
+  wrapEl.querySelectorAll(".portal-ghost").forEach((g) => g.remove());
+
+  if (ghostUrl) {
+    const ghost = document.createElement("img");
+    ghost.className = "portal-ghost";
+    ghost.src = ghostUrl;
+    ghost.alt = "";
+    wrapEl.appendChild(ghost);
+    const outAnim = ghost.animate(
+      [
+        { transform: "translateX(0%) rotate(0deg) scale(1)", opacity: 1 },
+        { transform: `translateX(${-enterDir * 112}%) rotate(${-enterDir * 5}deg) scale(0.90)`, opacity: 0.15 },
+      ],
+      { duration: dur, easing: ease, fill: "forwards" },
+    );
+    outAnim.onfinish = () => ghost.remove();
+  }
+
+  incomingEls.forEach((node) => {
+    if (!node || node.classList.contains("hidden")) return;
+    if (node._portalAnim) node._portalAnim.cancel();
+    node._portalAnim = node.animate(
+      [
+        { transform: `translateX(${enterDir * 112}%) rotate(${enterDir * 5}deg) scale(0.90)`, opacity: 0.25 },
+        { transform: "translateX(0%) rotate(0deg) scale(1)", opacity: 1 },
+      ],
+      { duration: dur, easing: ease, fill: "none" },
+    );
+  });
+}
+
+function triggerPortalTransition(dir, prevSnap) {
+  if (!dir) return;
+  animateWrapPortal(
+    el.compareWrap,
+    [el.imgBefore, el.compareAfter, el.compareLine],
+    prevSnap ? prevSnap.compactUrl : "",
+    dir,
+  );
+  if (state.studioMode && state.studioTool === "single") {
+    animateWrapPortal(
+      el.studioCompareWrap,
+      [el.studioImgBefore, el.studioCompareAfter, el.studioCompareLine],
+      prevSnap ? prevSnap.studioUrl : "",
+      dir,
+    );
+  }
+}
+
+function stopAutoOrbitTimers() {
+  if (state.autoOrbitTimer) {
+    clearInterval(state.autoOrbitTimer);
+    state.autoOrbitTimer = null;
+  }
+  if (state.autoAdvanceOnDoneTimer) {
+    clearTimeout(state.autoAdvanceOnDoneTimer);
+    state.autoAdvanceOnDoneTimer = null;
+  }
+}
+
+function shouldAutoOrbitNow() {
+  const busy = state.batch && (state.batch.queued + state.batch.running) > 0;
+  return Boolean(
+    busy &&
+    state.batch.total > 1 &&
+    state.expanded &&
+    !state.pickingFile &&
+    state.studioTool !== "stitch",
+  );
+}
+
+function syncAutoOrbitLoop() {
+  if (!shouldAutoOrbitNow()) {
+    if (!state.batch || (state.batch.queued + state.batch.running) === 0 || state.batch.total <= 1) {
+      stopAutoOrbitTimers();
+    }
+    return;
+  }
+  if (!state.autoOrbitTimer) {
+    state.autoOrbitTimer = setInterval(() => {
+      if (!shouldAutoOrbitNow()) return;
+      rotateFerris(1, 0, true);
+    }, 1350);
+  }
+}
+
+function pulseFerrisMoving() {
+  if (state._ferrisMoveTimer) clearTimeout(state._ferrisMoveTimer);
+  if (el.ferrisOrbitLayer) el.ferrisOrbitLayer.classList.add("is-moving");
+  if (el.compareWrap) el.compareWrap.classList.add("is-ferris-moving");
+  if (el.studioCompareWrap) el.studioCompareWrap.classList.add("is-ferris-moving");
+  if (state.dotSwirlCompact) state.dotSwirlCompact.setBoost(true);
+  if (state.dotSwirlStudio) state.dotSwirlStudio.setBoost(true);
+  state._ferrisMoveTimer = setTimeout(() => {
+    state._ferrisMoveTimer = null;
+    if (el.ferrisOrbitLayer) el.ferrisOrbitLayer.classList.remove("is-moving");
+    if (el.compareWrap) el.compareWrap.classList.remove("is-ferris-moving");
+    if (el.studioCompareWrap) el.studioCompareWrap.classList.remove("is-ferris-moving");
+    if (state.dotSwirlCompact) state.dotSwirlCompact.setBoost(false);
+    if (state.dotSwirlStudio) state.dotSwirlStudio.setBoost(false);
+  }, 440);
+}
+
+async function cancelActiveWork() {
+  stopAutoOrbitTimers();
+  state.batchManualLock = false;
+  soundCue("error");
+  if (state.batch && (state.batch.queued + state.batch.running) > 0 && window.bbpCancelBatch) {
+    try {
+      const snap = await window.bbpCancelBatch();
+      applyBatchSnapshot(snap);
+    } catch (_) {}
+  }
+  if (state.processing && window.bbpCancelProcess) {
+    window.bbpCancelProcess().catch(() => {});
+  }
+}
+
+function switchActiveBatchJob(nextId, enterDir, isAuto = false) {
+  if (!isAuto) {
+    state.batchManualLock = true;
+    stopAutoOrbitTimers();
+  }
+  const prevId = state.batch.activeId || state.lastActiveBatchId;
+  state.portalSlideDir = enterDir >= 0 ? 1 : -1;
+  state._lastOrbitSwap = { outgoingId: prevId, enterSide: state.portalSlideDir };
+  state._pendingSelectId = nextId;
+  state.batch.activeId = nextId;
+  pulseFerrisMoving();
+  hydrateActiveBatchJob();
+  renderFerrisOrbit();
+  if (!isAuto) soundCue("hover");
+  window.bbpSelectBatchJob(nextId).catch(() => {});
+}
+
+function rotateFerris(delta, explicitDir = 0, isAuto = false) {
+  const jobs = (state.batch && state.batch.jobs) || [];
+  if (jobs.length <= 1) return;
+  let idx = jobs.findIndex((j) => j.id === state.batch.activeId);
+  if (idx < 0) idx = 0;
+  const next = (idx + delta + jobs.length) % jobs.length;
+  switchActiveBatchJob(jobs[next].id, explicitDir || (delta >= 0 ? 1 : -1), isAuto);
+}
+
+function selectFerrisJob(jobId, d) {
+  if (!jobId || jobId === state.batch.activeId) return;
+  switchActiveBatchJob(jobId, d >= 0 ? 1 : -1, false);
+}
+
+function syncBatchControls() {
+  const jobs = (state.batch && state.batch.jobs) || [];
+  const total = jobs.length;
+  const inBatch = total > 0 && state.studioTool !== "stitch";
+  const multi = inBatch && total > 1;
+  const hasDone = inBatch && (state.batch.done || 0) > 0;
+
+  let activeIdx = jobs.findIndex((j) => j.id === state.batch.activeId);
+  if (activeIdx < 0) activeIdx = 0;
+  const badgeLabel = `${activeIdx + 1} / ${total}`;
+
+  [el.btnBatchPrevCompact, el.btnBatchNextCompact, el.btnBatchPrevStudio, el.btnBatchNextStudio].forEach((b) => {
+    if (b) b.classList.toggle("hidden", !multi);
+  });
+  if (el.compactBatchBadge) {
+    el.compactBatchBadge.textContent = badgeLabel;
+    el.compactBatchBadge.classList.toggle("hidden", !multi);
+  }
+  if (el.studioBatchBadge) {
+    el.studioBatchBadge.textContent = badgeLabel;
+    el.studioBatchBadge.classList.toggle("hidden", !multi);
+  }
+  if (el.btnApplyAllCompact) el.btnApplyAllCompact.classList.toggle("hidden", !multi);
+  if (el.btnApplyAllStudio) el.btnApplyAllStudio.classList.toggle("hidden", !multi);
+  if (el.btnSaveAllCompact) el.btnSaveAllCompact.classList.toggle("hidden", !hasDone || total <= 1);
+  if (el.btnSaveAllStudio) el.btnSaveAllStudio.classList.toggle("hidden", !hasDone || total <= 1);
+}
+
+function hydrateActiveBatchJob() {
+  syncBatchControls();
+  const active = activeBatchJob();
+  if (!active || state.studioTool === "stitch") return;
+
+  const isSwitch = active.id !== state.lastActiveBatchId;
+  const switchDir = isSwitch ? (state.portalSlideDir || 1) : 0;
+  const prevSnap = isSwitch && state.lastActiveBatchId ? capturePortalSnapshot() : null;
+  if (isSwitch) {
+    state.portalSlideDir = 0;
+    state.lastActiveBatchId = active.id;
+    state.variation = 0;
+    state.preCrop = DEFAULT_CROP();
+    state.postCrop = DEFAULT_CROP();
+    state.rotateDeg = 0;
+  }
+
+  state.hasImage = true;
+  state.sourceInfo = {
+    fileName: active.fileName,
+    width: active.sourceWidth,
+    height: active.sourceHeight,
+    previewUrl: active.sourcePreviewUrl,
+  };
+
+  el.idleView.classList.add("hidden");
+  el.activeView.classList.remove("hidden");
+  el.btnResetCompact.classList.remove("hidden");
+  el.btnResetSingle.classList.remove("hidden");
+  el.sourceMeta.textContent = `${active.fileName} · ${active.sourceWidth}×${active.sourceHeight}`;
+
+  const batchBusy = Boolean(state.batch && (state.batch.queued + state.batch.running) > 0);
+  const hydrateKey = `${active.id}:${batchBusy ? "batch_busy" : active.status}:${active.result ? active.result.elapsedMs : 0}:${active.outputPreviewUrl || ""}`;
+  const stateChanged = state._hydratedJobKey !== hydrateKey;
+
+  if (batchBusy) {
+    // Keep glowing dot-matrix animation centered over every active rotating portal image for the whole batch.
+    state.hasResult = false;
+    state.lastResp = null;
+    const pct = Math.round(state.batch.overallPct || active.progress || 0);
+    setDotVeils(true);
+    setThinkingIndicators(true);
+    if (stateChanged) {
+      el.imgBefore.src = active.sourcePreviewUrl || "";
+      el.imgAfter.removeAttribute("src");
+      el.compareAfter.classList.add("hidden");
+      el.compareLine.classList.add("hidden");
+      clearCompareGestures();
+      el.resultBlock.classList.add("hidden");
+      el.studioResultActions.classList.add("hidden");
+      syncCompareZoom();
+      el.compareProgress.classList.add("hidden");
+      el.studioCompareProgress.classList.add("hidden");
+      el.studioCompareStatus.classList.add("hidden");
+      renderStudioSingle();
+    }
+    const curStep = Math.min((state.batch.done || 0) + 1, state.batch.total || 1);
+    const cue = `${stageLabelForPct(pct)} · ${curStep}/${state.batch.total}`;
+    setProgress(pct, cue);
+    setFeedback("hint", `Processing ${curStep}/${state.batch.total} · ${pct}%`);
+  } else if (active.status === "done" && active.result) {
+    setDotVeils(false);
+    setThinkingIndicators(false);
+    const r = active.result;
+    state.hasResult = true;
+    state.lastResp = {
+      result: r,
+      beforePreviewUrl: active.beforePreviewUrl || active.sourcePreviewUrl,
+      outputPreviewUrl: active.outputPreviewUrl,
+      clipboardCopied: false,
+    };
+
+    if (stateChanged) {
+      el.compareProgress.classList.add("hidden");
+      el.studioCompareProgress.classList.add("hidden");
+      el.studioCompareStatus.classList.add("hidden");
+
+      el.imgBefore.src = state.lastResp.beforePreviewUrl;
+      el.compareAfter.classList.remove("hidden");
+      el.imgAfter.src = active.outputPreviewUrl;
+      el.compareLine.classList.remove("hidden");
+
+      const isSmallOut = r.outputWidth < 180 || r.outputHeight < 180;
+      state.compareZoom = isSmallOut ? "actual" : "fit";
+      syncCompareZoom();
+      clearCompareGestures();
+      applySplit(0);
+
+      renderChecksInto(el.checksLine, r.checks || [], true);
+      renderChecksInto(el.studioChecksLine, r.checks || [], true);
+      el.engineLine.textContent = formatEngineLine(r);
+      el.resultBlock.classList.remove("hidden");
+      el.studioResultActions.classList.remove("hidden");
+      [
+        [el.btnCopy, el.btnCopyLabel],
+        [el.btnStudioCopy, el.btnStudioCopyLabel],
+      ].forEach(([btn, lbl]) => {
+        btn.classList.add("primary");
+        btn.classList.remove("copied");
+        lbl.textContent = "Copy";
+      });
+
+      const tinyNote = isSmallOut ? " · 1:1 preview" : "";
+      setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}${tinyNote}`);
+      if (state.studioMode && state.studioTool === "single") {
+        setSingleStage("compare");
+      }
+      renderStudioSingle();
+    }
+  } else if (active.status === "error") {
+    setDotVeils(false);
+    setThinkingIndicators(false);
+    state.hasResult = false;
+    state.lastResp = null;
+    if (stateChanged) {
+      el.imgBefore.src = active.sourcePreviewUrl || "";
+      el.compareAfter.classList.add("hidden");
+      el.compareLine.classList.add("hidden");
+      clearCompareGestures();
+      el.compareProgress.classList.add("hidden");
+      el.studioCompareProgress.classList.add("hidden");
+      el.studioCompareStatus.classList.add("hidden");
+      el.resultBlock.classList.add("hidden");
+      el.studioResultActions.classList.add("hidden");
+      syncCompareZoom();
+      setFeedback("err", active.error || "Processing failed");
+      renderStudioSingle();
+    }
+  } else {
+    state.hasResult = false;
+    state.lastResp = null;
+    setDotVeils(false);
+    setThinkingIndicators(false);
+  }
+
+  state._hydratedJobKey = hydrateKey;
+  if (isSwitch && prevSnap) {
+    triggerPortalTransition(switchDir, prevSnap);
+  }
+  syncCardDimensions();
+}
+
+function applyBatchSnapshot(snap) {
+  if (!snap) return;
+  const prevTotal = (state.batch && state.batch.total) || 0;
+  const prevActive = activeBatchJob();
+  const prevActiveStatus = prevActive ? prevActive.status : "";
+  const prevActiveId = prevActive ? prevActive.id : "";
+
+  if (state._pendingSelectId) {
+    if (snap.activeId === state._pendingSelectId) {
+      state._pendingSelectId = "";
+    } else if ((snap.jobs || []).some((j) => j.id === state._pendingSelectId)) {
+      snap = { ...snap, activeId: state._pendingSelectId };
+    } else {
+      state._pendingSelectId = "";
+    }
+  }
+
+  const busy = (snap.queued + snap.running) > 0;
+  const justFinished = state.wasBatchBusy && !busy && snap.total > 0 && snap.done > 0;
+  state.wasBatchBusy = busy;
+  state.batch = snap;
+
+  if (snap.total === 0) {
+    stopAutoOrbitTimers();
+    state.batchManualLock = false;
+    state.hoveringWing = false;
+    if (prevTotal > 0) {
+      resetSingleToInitial(true);
+    }
+    renderFerrisOrbit();
+    syncPeekVisuals();
+    return;
+  }
+
+  const nextActive = activeBatchJob();
+  if (
+    busy &&
+    prevActiveId &&
+    nextActive &&
+    nextActive.id === prevActiveId &&
+    (prevActiveStatus === "running" || prevActiveStatus === "queued") &&
+    (nextActive.status === "done" || nextActive.status === "error") &&
+    shouldAutoOrbitNow()
+  ) {
+    if (state.autoAdvanceOnDoneTimer) clearTimeout(state.autoAdvanceOnDoneTimer);
+    state.autoAdvanceOnDoneTimer = setTimeout(() => {
+      state.autoAdvanceOnDoneTimer = null;
+      if (!shouldAutoOrbitNow()) return;
+      const curJobs = (state.batch && state.batch.jobs) || [];
+      if (curJobs.length <= 1) return;
+      const nxt = curJobs.find((j) => j.id !== nextActive.id && (j.status === "running" || j.status === "queued"));
+      if (nxt) {
+        switchActiveBatchJob(nxt.id, 1, true);
+      } else {
+        rotateFerris(1, 0, true);
+      }
+      if (state.autoOrbitTimer) {
+        clearInterval(state.autoOrbitTimer);
+        state.autoOrbitTimer = null;
+      }
+      syncAutoOrbitLoop();
+    }, 450);
+  }
+
+  if (justFinished && !state.expanded) {
+    clearAttention();
+    clearDoneBulge();
+    el.peekDoneBadge.classList.remove("warn");
+    el.peekDoneTitle.textContent = `Batch complete · ${snap.done}/${snap.total}`;
+    el.peekDoneSub.textContent = "Hover to inspect or save all";
+    state.bulging = true;
+    state.bulgeTimer = setTimeout(() => {
+      state.bulgeTimer = null;
+      state.bulging = false;
+      syncPeekVisuals();
+    }, 2600);
+    soundCue("done");
+  } else if (justFinished && state.expanded) {
+    soundCue("done");
+  }
+
+  hydrateActiveBatchJob();
+  syncPeekVisuals();
+  syncAutoOrbitLoop();
+}
+
+function renderFerrisOrbit() {
+  if (!el.ferrisOrbitLayer) return;
+  const swap = state._lastOrbitSwap || null;
+  state._lastOrbitSwap = null;
+
+  const jobs = (state.batch && state.batch.jobs) || [];
+  const showLayer = jobs.length > 1 && state.studioTool !== "stitch";
+
+  el.ferrisOrbitLayer.classList.toggle("hidden", !showLayer);
+  el.ferrisOrbitLayer.classList.toggle("is-collapsed", !state.expanded || !showLayer);
+  if (!state.expanded) state.hoveringWing = false;
+  syncArcZone(currentCardWidth());
+
+  if (!showLayer) {
+    for (const [, node] of orbitCardEls) {
+      node.remove();
+    }
+    orbitCardEls.clear();
+    return;
+  }
+
+  let activeIdx = jobs.findIndex((j) => j.id === state.batch.activeId);
+  if (activeIdx < 0) activeIdx = 0;
+
+  const n = jobs.length;
+  const maxSide = orbitMaxSide();
+  const cardW = currentCardWidth();
+  const baseY = orbitBaseY();
+  const wallX = orbitWallX(cardW);
+  const visibleMap = new Map();
+
+  jobs.forEach((job, idx) => {
+    if (idx === activeIdx) return;
+    let d = idx - activeIdx;
+    if (n > 2) {
+      if (d > n / 2) d -= n;
+      if (d < -n / 2) d += n;
+    } else if (swap && swap.outgoingId === job.id) {
+      d = -swap.enterSide;
+    } else if (d === -1) {
+      d = 1;
+    }
+    if (Math.abs(d) > maxSide) return;
+    visibleMap.set(job.id, { job, d });
+  });
+
+  // Cards rotating into center dive cleanly behind the notch wall edge they came from.
+  for (const [id, node] of orbitCardEls.entries()) {
+    if (!visibleMap.has(id)) {
+      const prevD = parseFloat(node.dataset.d || "1");
+      const inSign = id === state.batch.activeId && swap ? swap.enterSide : (prevD < 0 ? -1 : 1);
+      node.style.setProperty("--orbit-x", `${inSign * wallX}px`);
+      node.style.setProperty("--orbit-y", `${baseY - 6}px`);
+      node.style.setProperty("--orbit-deg", `${inSign * 1.5}deg`);
+      node.style.setProperty("--orbit-scale", "0.92");
+      node.style.setProperty("--orbit-opacity", "0");
+      orbitCardEls.delete(id);
+      setTimeout(() => node.remove(), 380);
+    }
+  }
+
+  for (const [id, { job, d }] of visibleMap.entries()) {
+    const sign = d < 0 ? -1 : 1;
+    let card = orbitCardEls.get(id);
+    if (!card) {
+      card = document.createElement("div");
+      card.className = "orbit-card";
+      card.dataset.jobId = id;
+      card.innerHTML = `
+        <button type="button" class="orbit-card-del" title="Remove from batch">×</button>
+        <div class="orbit-thumb-wrap">
+          <img alt="" draggable="false" />
+          <div class="orbit-progress-bar"><div class="orbit-progress-fill"></div></div>
+        </div>
+        <div class="orbit-card-foot">
+          <span class="orbit-status-dot"></span>
+          <span class="orbit-card-name"></span>
+          <span class="orbit-card-pct"></span>
+        </div>
+        <span class="orbit-bring-pill">Bring to front</span>
+      `;
+      card.addEventListener("mouseenter", () => {
+        state.hoveringWing = true;
+      });
+      card.addEventListener("mouseleave", () => {
+        state.hoveringWing = false;
+      });
+      card.addEventListener("click", (e) => {
+        if (state.processing || (state.batch && (state.batch.queued + state.batch.running) > 0)) return;
+        if (e.target.closest(".orbit-card-del")) {
+          e.stopPropagation();
+          window.bbpRemoveBatchJob(job.id).then(applyBatchSnapshot).catch(() => {});
+          return;
+        }
+        const curD = parseFloat(card.dataset.d || "1");
+        selectFerrisJob(job.id, curD);
+      });
+      // Outgoing center cards emerge right from inside the opposite notch wall; distant wings spawn tucked out slightly.
+      const startX = swap && swap.outgoingId === id ? sign * wallX : sign * (wallX + 26);
+      const startY = swap && swap.outgoingId === id ? baseY - 6 : baseY + 8;
+      card.style.setProperty("--orbit-x", `${startX}px`);
+      card.style.setProperty("--orbit-y", `${startY}px`);
+      card.style.setProperty("--orbit-deg", "0deg");
+      card.style.setProperty("--orbit-scale", "0.92");
+      card.style.setProperty("--orbit-opacity", "0");
+      el.ferrisOrbitLayer.appendChild(card);
+      orbitCardEls.set(id, card);
+      card.getBoundingClientRect();
+    }
+
+    card.dataset.d = String(d);
+    const absD = Math.abs(d);
+    const tx = sign * orbitXOffset(cardW, absD);
+    const ty = baseY + (absD === 1 ? 0 : 18);
+    const deg = sign * (absD === 1 ? 4.5 : 9.5);
+    const sc = absD === 1 ? 1 : 0.88;
+    const op = absD === 1 ? 0.96 : 0.68;
+
+    card.style.setProperty("--orbit-x", `${tx}px`);
+    card.style.setProperty("--orbit-y", `${ty}px`);
+    card.style.setProperty("--orbit-deg", `${deg}deg`);
+    card.style.setProperty("--orbit-scale", `${sc}`);
+    card.style.setProperty("--orbit-opacity", `${op}`);
+    card.style.zIndex = String(10 - absD);
+
+    card.classList.toggle("is-queued", job.status === "queued");
+    card.classList.toggle("is-running", job.status === "running");
+    card.classList.toggle("is-done", job.status === "done");
+    card.classList.toggle("is-error", job.status === "error");
+
+    const thumbURL = job.outputPreviewUrl || job.sourcePreviewUrl || "";
+    const imgEl = card.querySelector("img");
+    if (thumbURL && imgEl.dataset.src !== thumbURL) {
+      imgEl.dataset.src = thumbURL;
+      imgEl.src = thumbURL;
+    }
+
+    const progBar = card.querySelector(".orbit-progress-bar");
+    const progFill = card.querySelector(".orbit-progress-fill");
+    const showProg = job.status === "running" || job.status === "queued";
+    progBar.classList.toggle("hidden", !showProg);
+    progFill.style.width = `${Math.round(job.progress || 0)}%`;
+
+    card.querySelector(".orbit-card-name").textContent = job.fileName;
+    card.querySelector(".orbit-card-name").title = job.fileName;
+    card.querySelector(".orbit-card-pct").textContent = job.status === "running"
+      ? `${Math.round(job.progress)}%`
+      : job.status === "done"
+        ? "Done"
+        : job.status === "error"
+          ? "Err"
+          : "Queue";
+  }
+}
+
+function connectBatchEvents() {
+  if (typeof EventSource === "undefined") return;
+  const es = new EventSource("/events/batch");
+  es.onmessage = (ev) => {
+    try {
+      const snap = JSON.parse(ev.data);
+      applyBatchSnapshot(snap);
+    } catch (_) {}
+  };
+}
+
+window.addEventListener("resize", () => {
+  if (state.batch && state.batch.total > 1) {
+    renderFerrisOrbit();
+  }
+});
 
 window.addEventListener("DOMContentLoaded", init);
