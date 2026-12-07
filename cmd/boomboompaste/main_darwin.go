@@ -59,6 +59,7 @@ func (b *macWindowBridge) SetPinned(pinned bool)          { b.notch.SetPinned(pi
 func (b *macWindowBridge) SetLocked(locked bool)          { b.notch.SetLocked(locked) }
 func (b *macWindowBridge) SetExpanded(open bool)          { b.notch.SetExpanded(open) }
 func (b *macWindowBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
+func (b *macWindowBridge) SetArcZone(w int, h int)             { b.notch.SetArcZone(w, h) }
 func (b *macWindowBridge) Eval(js string)                 { b.wv.Eval(js) }
 
 func main() {
@@ -171,6 +172,9 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			}
 		}
 		return nil, a.StartProcess(req)
+	case "bbpCancelProcess":
+		a.CancelProcess()
+		return nil, nil
 	case "bbpPostCrop":
 		var req app.PostCropInput
 		if len(raw) > 0 {
@@ -219,6 +223,90 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 		return a.SaveAs()
 	case "bbpRevealOutput":
 		return nil, a.RevealOutput()
+	case "bbpGetBatch":
+		return a.GetBatch(), nil
+	case "bbpPickBatchFiles":
+		var opts app.ProcessInput
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &opts)
+		}
+		return a.PickBatchFiles(opts)
+	case "bbpAddBatchFiles":
+		var files []app.BatchFileInput
+		var opts app.ProcessInput
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &files)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &opts)
+		}
+		return a.AddBatchFiles(files, opts)
+	case "bbpRerunBatchJob":
+		var jobID string
+		var opts app.ProcessInput
+		var nextVar bool
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &opts)
+		}
+		if len(raw) > 2 {
+			_ = json.Unmarshal(raw[2], &nextVar)
+		}
+		return a.RerunBatchJob(jobID, opts, nextVar)
+	case "bbpApplyRuleToBatch":
+		var opts app.ProcessInput
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &opts)
+		}
+		return a.ApplyRuleToBatch(opts), nil
+	case "bbpSelectBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return a.SelectBatchJob(jobID), nil
+	case "bbpRemoveBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return a.RemoveBatchJob(jobID), nil
+	case "bbpClearBatchDone":
+		return a.ClearBatchDone(), nil
+	case "bbpCancelBatch":
+		return a.CancelBatch(), nil
+	case "bbpCopyBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return nil, a.CopyBatchJob(jobID)
+	case "bbpSaveBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return a.SaveBatchJob(jobID)
+	case "bbpRevealBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return nil, a.RevealBatchJob(jobID)
+	case "bbpSaveAllBatch":
+		return a.SaveAllBatch()
+	case "bbpSetArcZone":
+		var w, h int
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &w)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &h)
+		}
+		a.SetArcZone(w, h)
+		return nil, nil
 	case "bbpWindowDrag":
 		a.WindowDrag()
 		return nil, nil

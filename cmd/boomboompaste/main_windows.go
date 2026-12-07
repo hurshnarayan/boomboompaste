@@ -29,6 +29,7 @@ func (b *webviewBridge) SetPinned(pinned bool)            { b.notch.SetPinned(pi
 func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(locked) }
 func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
 func (b *webviewBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
+func (b *webviewBridge) SetArcZone(w int, h int)             { b.notch.SetArcZone(w, h) }
 func (b *webviewBridge) Eval(js string)                   { b.wv.Dispatch(func() { b.wv.Eval(js) }) }
 
 func main() {
@@ -99,6 +100,7 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpPasteClipboard", a.PasteFromClipboard)
 	_ = w.Bind("bbpProcess", a.Process)
 	_ = w.Bind("bbpStartProcess", a.StartProcess)
+	_ = w.Bind("bbpCancelProcess", a.CancelProcess)
 	_ = w.Bind("bbpPostCrop", a.PostCrop)
 	_ = w.Bind("bbpSetSlotDataURL", a.SetSlotDataURL)
 	_ = w.Bind("bbpPickSlotFile", a.PickSlotFile)
@@ -108,6 +110,20 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpCopyAgain", a.CopyAgain)
 	_ = w.Bind("bbpSaveAs", a.SaveAs)
 	_ = w.Bind("bbpRevealOutput", a.RevealOutput)
+	_ = w.Bind("bbpGetBatch", a.GetBatch)
+	_ = w.Bind("bbpPickBatchFiles", a.PickBatchFiles)
+	_ = w.Bind("bbpAddBatchFiles", a.AddBatchFiles)
+	_ = w.Bind("bbpRerunBatchJob", a.RerunBatchJob)
+	_ = w.Bind("bbpApplyRuleToBatch", a.ApplyRuleToBatch)
+	_ = w.Bind("bbpSelectBatchJob", a.SelectBatchJob)
+	_ = w.Bind("bbpRemoveBatchJob", a.RemoveBatchJob)
+	_ = w.Bind("bbpClearBatchDone", a.ClearBatchDone)
+	_ = w.Bind("bbpCancelBatch", a.CancelBatch)
+	_ = w.Bind("bbpCopyBatchJob", a.CopyBatchJob)
+	_ = w.Bind("bbpSaveBatchJob", a.SaveBatchJob)
+	_ = w.Bind("bbpRevealBatchJob", a.RevealBatchJob)
+	_ = w.Bind("bbpSaveAllBatch", a.SaveAllBatch)
+	_ = w.Bind("bbpSetArcZone", a.SetArcZone)
 	_ = w.Bind("bbpWindowDrag", a.WindowDrag)
 	_ = w.Bind("bbpWindowMinimize", a.WindowMinimize)
 	_ = w.Bind("bbpWindowClose", a.WindowClose)
