@@ -27,10 +27,13 @@ void bbpNotchSetPinned(void *winPtr, int pinned);
 void bbpNotchSetLocked(void *winPtr, int locked);
 void bbpNotchSetExpanded(void *winPtr, int open);
 void bbpNotchSetOverlayInteractive(void *winPtr, int active);
+void bbpNotchSetArcZone(void *winPtr, int wingW, int wingH);
 
 void bbpStartDrag(void *winPtr);
 void bbpMinimizeWindow(void *winPtr);
 char *bbpPickOpenImageFile(void *winPtr);
+char *bbpPickOpenImageFiles(void *winPtr);
+char *bbpPickOutputFolder(void *winPtr);
 char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *ext);
 
 #endif

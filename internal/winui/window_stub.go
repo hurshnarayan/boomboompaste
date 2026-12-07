@@ -17,10 +17,13 @@ func (nc *NotchController) SetPinned(_ bool)               {}
 func (nc *NotchController) SetLocked(_ bool)               {}
 func (nc *NotchController) SetExpanded(_ bool)             {}
 func (nc *NotchController) SetOverlayInteractive(_ bool)   {}
+func (nc *NotchController) SetArcZone(_ int, _ int)        {}
 
 func StyleNotchCanvas(_ unsafe.Pointer, _ int, _ int)              {}
 func StartDrag(_ unsafe.Pointer)                                     {}
 func Minimize(_ unsafe.Pointer)                                      {}
 func PickOpenImageFile(_ unsafe.Pointer) (string, bool)              { return "", false }
+func PickOpenImageFiles(_ unsafe.Pointer) ([]string, bool)           { return nil, false }
+func PickOutputFolder(_ unsafe.Pointer) (string, bool)               { return "", false }
 func PickSaveImageFile(_ unsafe.Pointer, _, _ string) (string, bool) { return "", false }
 func RevealInExplorer(_ string) error                                { return nil }
