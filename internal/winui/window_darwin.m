@@ -4,6 +4,7 @@
 #import <WebKit/WebKit.h>
 #import <Carbon/Carbon.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <QuartzCore/QuartzCore.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,8 @@ static void bbpRunOnMainSync(void (^block)(void)) {
 @property (nonatomic, assign) int notchH;
 @property (nonatomic, assign) int cardW;
 @property (nonatomic, assign) int cardH;
+@property (nonatomic, assign) int wingW;
+@property (nonatomic, assign) int wingH;
 @property (nonatomic, assign) int topOffset;
 @property (nonatomic, assign) BOOL expanded;
 @property (nonatomic, assign) BOOL pinned;
@@ -187,8 +190,7 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 		return;
 	}
 	if ([name isEqualToString:@"bbpWindowDrag"] && self.panel) {
-		// Notch HUD stays anchored at top-center of the screen; ignore drags so
-		// clicking near top-row buttons cannot shift the borderless canvas away.
+		// Notch HUD stays anchored at top-center of the screen.
 	}
 	if (self.invokeHandler) {
 		const char *cName = [name UTF8String];
@@ -252,9 +254,18 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 	NSRect pf = [self.panel frame];
 	CGFloat centerX = NSMidX(pf);
 	CGFloat topY = NSMaxY(pf);
-	return fabs(pt.x - centerX) <= ((CGFloat)self.cardW * 0.5 + 6.0) &&
-	       pt.y <= topY + 2.0 &&
-	       pt.y >= topY - ((CGFloat)self.topOffset + (CGFloat)self.cardH + 8.0);
+	CGFloat dx = fabs(pt.x - centerX);
+	if (dx <= ((CGFloat)self.cardW * 0.5 + 6.0) &&
+	    pt.y <= topY + 2.0 &&
+	    pt.y >= topY - ((CGFloat)self.topOffset + (CGFloat)self.cardH + 8.0)) {
+		return YES;
+	}
+	if (self.wingW > self.cardW && self.wingH > 0) {
+		return dx <= ((CGFloat)self.wingW * 0.5 + 10.0) &&
+		       pt.y <= topY + 2.0 &&
+		       pt.y >= topY - ((CGFloat)self.wingH + 10.0);
+	}
+	return NO;
 }
 
 - (BOOL)isPointInNotch:(NSPoint)pt {
@@ -378,9 +389,13 @@ static NSString *bbpBridgeScript(void) {
 		"};"
 		"const names = ["
 		"  'bbpBootstrap','bbpParseRule','bbpSetSourceDataURL',"
-		"  'bbpPickFile','bbpPasteClipboard','bbpProcess','bbpStartProcess','bbpPostCrop',"
+		"  'bbpPickFile','bbpPasteClipboard','bbpProcess','bbpStartProcess','bbpCancelProcess','bbpPostCrop',"
 		"  'bbpSetSlotDataURL','bbpPickSlotFile','bbpPasteSlotClipboard','bbpSwapSlots','bbpStartStitchA4',"
 		"  'bbpCopyAgain','bbpSaveAs','bbpRevealOutput',"
+		"  'bbpGetBatch','bbpPickBatchFiles','bbpAddBatchFiles','bbpRerunBatchJob','bbpApplyRuleToBatch',"
+		"  'bbpSelectBatchJob','bbpRemoveBatchJob','bbpClearBatchDone','bbpCancelBatch',"
+		"  'bbpCopyBatchJob','bbpSaveBatchJob','bbpRevealBatchJob','bbpSaveAllBatch',"
+		"  'bbpSetArcZone',"
 		"  'bbpWindowDrag','bbpWindowMinimize','bbpWindowClose',"
 		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetPeekSize','bbpSetInteractionLock','bbpSetExpanded','bbpSetOverlayInteractive'"
 		"];"
@@ -708,6 +723,15 @@ void bbpNotchSetOverlayInteractive(void *winPtr, int active) {
 	});
 }
 
+void bbpNotchSetArcZone(void *winPtr, int wingW, int wingH) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.wingW = wingW;
+		gDelegate.wingH = wingH;
+	});
+}
+
 void bbpStartDrag(void *winPtr) {
 	(void)winPtr;
 }
@@ -774,6 +798,82 @@ char *bbpPickOpenImageFile(void *winPtr) {
 				UTTypeJPEG, UTTypePNG, UTTypeGIF, UTTypeBMP, UTTypeWebP, nil];
 			[panel setAllowedContentTypes:types];
 		}
+		return panel;
+	});
+}
+
+char *bbpPickOpenImageFiles(void *winPtr) {
+	(void)winPtr;
+	__block char *jsonOut = NULL;
+	void (^prepareState)(void) = ^{
+		if (gDelegate) {
+			gDelegate.modalOpen = YES;
+			gDelegate.startupUntil = nil;
+			gDelegate.suppressHoverUntil = [NSDate dateWithTimeIntervalSinceNow:0.75];
+			[gDelegate setExpandedState:NO];
+		}
+		[NSApp activateIgnoringOtherApps:YES];
+	};
+	NSOpenPanel *(^buildPanel)(void) = ^NSOpenPanel *{
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		[panel setTitle:@"Select Images for Batch"];
+		[panel setCanChooseFiles:YES];
+		[panel setCanChooseDirectories:NO];
+		[panel setAllowsMultipleSelection:YES];
+		if (@available(macOS 11.0, *)) {
+			NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObjects:
+				UTTypeJPEG, UTTypePNG, UTTypeGIF, UTTypeBMP, UTTypeWebP, nil];
+			[panel setAllowedContentTypes:types];
+		}
+		return panel;
+	};
+	char *(^encodeURLs)(NSArray<NSURL *> *) = ^char *(NSArray<NSURL *> *urls) {
+		if (!urls || [urls count] == 0) return NULL;
+		NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:[urls count]];
+		for (NSURL *u in urls) {
+			if ([u path]) [paths addObject:[u path]];
+		}
+		NSData *data = [NSJSONSerialization dataWithJSONObject:paths options:0 error:nil];
+		if (!data) return NULL;
+		NSString *s = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+		return s ? strdup([s UTF8String]) : NULL;
+	};
+
+	if ([NSThread isMainThread]) {
+		prepareState();
+		NSOpenPanel *panel = buildPanel();
+		if ([panel runModal] == NSModalResponseOK) {
+			jsonOut = encodeURLs([panel URLs]);
+		}
+		if (gDelegate) gDelegate.modalOpen = NO;
+		return jsonOut;
+	}
+	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		prepareState();
+		NSOpenPanel *panel = buildPanel();
+		[panel beginWithCompletionHandler:^(NSModalResponse result) {
+			if (result == NSModalResponseOK) {
+				jsonOut = encodeURLs([panel URLs]);
+			}
+			if (gDelegate) gDelegate.modalOpen = NO;
+			dispatch_semaphore_signal(sem);
+		}];
+	});
+	dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+	return jsonOut;
+}
+
+char *bbpPickOutputFolder(void *winPtr) {
+	(void)winPtr;
+	return bbpRunSaveOrOpenPanel(^NSSavePanel *{
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		[panel setTitle:@"Choose Export Folder"];
+		[panel setPrompt:@"Save All Here"];
+		[panel setCanChooseFiles:NO];
+		[panel setCanChooseDirectories:YES];
+		[panel setCanCreateDirectories:YES];
+		[panel setAllowsMultipleSelection:NO];
 		return panel;
 	});
 }
