@@ -9,7 +9,10 @@
 <body>
   <div class="stage" id="stage">
     <div class="vignette" id="vignette" aria-hidden="true"></div>
+    <!-- Exterior Ferris Wheel cards floating outside #notchCard along semicircular arc -->
+    <div class="ferris-orbit-layer hidden" id="ferrisOrbitLayer"></div>
     <div class="notch-card" id="notchCard">
+
       <!-- Collapsed bar / sideways processing bubble / done bulge -->
       <div class="notch-peek" id="notchPeek">
         <span class="peek-pill" id="peekIdlePill"></span>
@@ -99,12 +102,14 @@
               <div class="compare-after hidden" id="compareAfter">
                 <img id="imgAfter" alt="Fixed" draggable="false" />
               </div>
-              <div class="compare-line hidden" id="compareLine">
-                <div class="compare-knob"></div>
-              </div>
-              <span class="mini-tag left hidden" id="tagBefore">Original</span>
-              <span class="mini-tag right hidden" id="tagAfter">Fixed</span>
+              <div class="compare-line hidden" id="compareLine"></div>
+              <span class="compare-edge-label before" aria-hidden="true">Before</span>
+              <span class="compare-edge-label after" aria-hidden="true">After</span>
               <button type="button" class="compare-scale-pill hidden" id="btnCompareScale" title="Toggle 1:1 actual pixel size vs scaled fit">1:1</button>
+              <div class="dot-matrix-veil hidden" id="compactDotVeil" aria-hidden="true">
+                <span class="dot-matrix-stage" id="compactDotStage">Analyzing image</span>
+                <span class="dot-matrix-pct" id="compactDotPct">0%</span>
+              </div>
               <div class="compare-progress hidden" id="compareProgress">
                 <div class="compare-progress-fill" id="compareProgressFill"></div>
               </div>
@@ -114,6 +119,11 @@
               <div class="source-row">
                 <span class="source-meta" id="sourceMeta">No image</span>
                 <div class="text-links">
+                  <button type="button" class="batch-step-btn hidden" id="btnBatchPrevCompact" title="Previous batch image (←)">‹</button>
+                  <span class="batch-count-pill hidden" id="compactBatchBadge">1 / 1</span>
+                  <button type="button" class="batch-step-btn hidden" id="btnBatchNextCompact" title="Next batch image (→)">›</button>
+                  <button type="button" class="text-btn hidden" id="btnApplyAllCompact" title="Re-run all batch items with current rule &amp; AI settings">Apply All</button>
+                  <button type="button" class="text-btn hidden" id="btnSaveAllCompact" title="Export all finished batch files to folder">Save All</button>
                   <button type="button" class="text-btn" id="btnCropQuick" title="Open crop studio">Crop</button>
                 </div>
               </div>
@@ -128,6 +138,7 @@
                   spellcheck="false"
                 />
                 <button type="button" class="glossy-pill-btn fix-btn" id="btnRunActive">Fix</button>
+                <button type="button" class="cancel-pill cancel-allow hidden" id="btnCancelCompact" title="Cancel processing">Cancel</button>
               </div>
 
               <div class="rule-feedback" id="liveLine">
@@ -239,11 +250,15 @@
           <span class="footer-status" id="footerStatus"></span>
 
           <div class="bottom-right">
+            <button type="button" class="corner-chip" id="btnBatchPickCompact" title="Upload multiple images for simultaneous batch">
+              <span class="material-symbols-rounded">burst_mode</span>
+              <span>Batch</span>
+            </button>
             <button type="button" class="corner-chip" id="btnPresets">
               <span class="material-symbols-rounded">apps</span>
               <span id="presetsToggleText">Presets +</span>
             </button>
-            <button type="button" class="expand-circle-btn" id="btnExpandBottom" title="Expand Studio (Crop & A4 Stitch)" aria-label="Expand Studio">
+            <button type="button" class="expand-circle-btn" id="btnExpandBottom" title="Expand Studio (Crop &amp; A4 Stitch)" aria-label="Expand Studio">
               <span class="material-symbols-rounded">open_in_full</span>
             </button>
           </div>
@@ -254,7 +269,7 @@
       <div class="studio-body hidden" id="studioBody">
         <header class="studio-topbar" id="studioTopBar">
           <div class="studio-topbar-left">
-            <button type="button" class="icon-btn" id="btnStudioTopPick" title="Choose image" aria-label="Choose image">
+            <button type="button" class="icon-btn" id="btnStudioTopPick" title="Choose image or multi-file batch" aria-label="Choose image">
               <span class="material-symbols-rounded">add_photo_alternate</span>
             </button>
             <button type="button" class="icon-btn" id="btnStudioTopPaste" title="Paste image from clipboard" aria-label="Paste">
@@ -262,6 +277,14 @@
             </button>
             <button type="button" class="icon-btn" id="btnStudioPin" title="Pin open" aria-label="Pin open">
               <span class="material-symbols-rounded">keep</span>
+            </button>
+            <button type="button" class="batch-step-btn hidden" id="btnBatchPrevStudio" title="Previous batch image (←)">‹</button>
+            <span class="batch-count-pill hidden" id="studioBatchBadge">1 / 1</span>
+            <button type="button" class="batch-step-btn hidden" id="btnBatchNextStudio" title="Next batch image (→)">›</button>
+            <button type="button" class="corner-chip hidden" id="btnApplyAllStudio" title="Re-run entire batch with current rule &amp; AI settings">Apply All</button>
+            <button type="button" class="corner-chip hidden" id="btnSaveAllStudio" title="Save all completed batch images to folder">
+              <span class="material-symbols-rounded">drive_file_move</span>
+              <span>Save All</span>
             </button>
           </div>
 
@@ -423,12 +446,14 @@
                     <div class="compare-after" id="studioCompareAfter">
                       <img id="studioImgAfter" alt="After" draggable="false" />
                     </div>
-                    <div class="compare-line" id="studioCompareLine">
-                      <div class="compare-knob"></div>
-                    </div>
-                    <span class="mini-tag left">Original</span>
-                    <span class="mini-tag right">Fixed</span>
+                    <div class="compare-line" id="studioCompareLine"></div>
+                    <span class="compare-edge-label before" aria-hidden="true">Before</span>
+                    <span class="compare-edge-label after" aria-hidden="true">After</span>
                     <div class="compare-status-pill hidden" id="studioCompareStatus">Thinking...</div>
+                    <div class="dot-matrix-veil hidden" id="studioDotVeil" aria-hidden="true">
+                      <span class="dot-matrix-stage" id="studioDotStage">Analyzing image</span>
+                      <span class="dot-matrix-pct" id="studioDotPct">0%</span>
+                    </div>
                     <div class="compare-progress hidden" id="studioCompareProgress">
                       <div class="compare-progress-fill" id="studioCompareProgressFill"></div>
                     </div>
@@ -441,6 +466,7 @@
                   <div class="rule-bar studio-rule-bar" id="studioRuleWrap">
                     <input type="text" id="ruleInputStudio" class="rule-input" placeholder="200x230 20-50kb jpg" autocomplete="off" spellcheck="false" />
                     <button type="button" class="glossy-pill-btn" id="btnStudioRun">Fix</button>
+                    <button type="button" class="cancel-pill cancel-allow hidden" id="btnCancelStudio" title="Cancel processing">Cancel</button>
                   </div>
                   <div class="studio-actions hidden" id="studioResultActions">
                     <button type="button" class="action-pill primary" id="btnStudioCopy">
@@ -601,6 +627,7 @@
                   <div class="rule-bar studio-rule-bar" id="stitchRuleWrap">
                     <input type="text" id="ruleInputStitch" class="rule-input" value="1240x1754 <=300kb jpg" placeholder="a4 <=300kb jpg" autocomplete="off" spellcheck="false" />
                     <button type="button" class="glossy-pill-btn" id="btnStitchRun">Stitch A4</button>
+                    <button type="button" class="cancel-pill cancel-allow hidden" id="btnCancelStitch" title="Cancel processing">Cancel</button>
                   </div>
                   <div class="studio-actions hidden" id="stitchResultActions">
                     <button type="button" class="action-pill primary" id="btnStitchCopy">
@@ -674,6 +701,7 @@
     <div class="guide-cards" id="guideCards"></div>
   </div>
 
+  <script src="components/dot_matrix_swirl.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
