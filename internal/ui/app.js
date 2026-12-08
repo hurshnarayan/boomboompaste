@@ -74,6 +74,7 @@ const state = {
 
 const el = {
   notchCard: document.getElementById("notchCard"),
+  hoverCue: document.getElementById("bbpHoverCue"),
   ferrisOrbitLayer: document.getElementById("ferrisOrbitLayer"),
   peekThinking: document.getElementById("peekThinking"),
   peekIdlePill: document.getElementById("peekIdlePill"),
@@ -234,6 +235,7 @@ const el = {
   studioFeedback: document.getElementById("studioFeedback"),
   studioThinkingDots: document.getElementById("studioThinkingDots"),
   studioFeedbackText: document.getElementById("studioFeedbackText"),
+  studioEngineLine: document.getElementById("studioEngineLine"),
   studioChecksLine: document.getElementById("studioChecksLine"),
 
   // Stitch A4 UI
@@ -712,9 +714,13 @@ function setFeedback(kind, msg) {
     el.studioFeedback.classList.add(kind);
   }
   el.liveLineText.textContent = msg;
-  el.liveLine.title = msg;
+  el.liveLine.removeAttribute("title");
   el.studioFeedbackText.textContent = msg;
-  el.studioFeedback.title = msg;
+  el.studioFeedback.removeAttribute("title");
+  if (kind !== "ok") {
+    setHoverCue(el.liveLine, "");
+    setHoverCue(el.studioFeedback, "");
+  }
 
   el.idleFeedback.classList.remove("hint", "err");
   if (kind === "hint" || kind === "err") {
@@ -916,6 +922,7 @@ function setStudioTool(tool) {
 }
 
 function setStudioMode(open, tool) {
+  hideHoverCue();
   state.studioMode = !!open;
   el.notchCard.classList.toggle("studio-mode", state.studioMode);
   document.documentElement.classList.toggle("studio-open", state.studioMode);
@@ -1055,6 +1062,9 @@ function resetSingleToInitial(skipBatchRemove = false) {
   el.idleView.classList.remove("hidden");
   el.resultBlock.classList.add("hidden");
   el.studioResultActions.classList.add("hidden");
+  if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
+  clearResultHoverCues();
+  setHoverCue(el.sourceMeta, "");
   el.checksLine.innerHTML = "";
   el.studioChecksLine.innerHTML = "";
   el.compareAfter.classList.add("hidden");
@@ -1206,6 +1216,7 @@ function showSource(info) {
   el.btnResetSingle.classList.remove("hidden");
   el.resultBlock.classList.add("hidden");
   el.studioResultActions.classList.add("hidden");
+  if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
   el.studioChecksLine.innerHTML = "";
 
   el.imgBefore.src = info.previewUrl;
@@ -1215,6 +1226,8 @@ function showSource(info) {
   clearCompareGestures();
 
   el.sourceMeta.textContent = `${info.fileName} · ${info.width}×${info.height}`;
+  setHoverCue(el.sourceMeta, formatSourceHoverCue(info.fileName, info.width, info.height));
+  clearResultHoverCues();
   el.footerStatus.textContent = "";
   syncCompareZoom();
   soundCue("drop");
@@ -1259,14 +1272,38 @@ function syncCompareZoom() {
   }
 }
 
-function friendlyModelName(rawId) {
+function currentConfigSignature() {
+  const ruleText = commitRuleFromVisibleInput().trim().toLowerCase();
+  return JSON.stringify({
+    r: ruleText,
+    m: state.modelId,
+    t: state.ttaMode,
+    u: state.upscaleMode,
+    f: state.fitMode,
+    d: state.rotateDeg,
+    b: state.removeBG,
+    fr: state.faceRestore,
+    c: isFullCrop(state.preCrop) ? null : state.preCrop,
+  });
+}
+
+function friendlyModelName(rawId, extraPassNote) {
   const clean = String(rawId || "").trim();
   const match = clean.match(/^([^\s(]+)(?:\s*\(([^)]+)\))?/);
   const slug = match ? match[1] : clean;
-  const tag = match && match[2] ? match[2].replace(/8x/i, "8×") : "";
+  const flags = [];
+  if (extraPassNote) {
+    const pm = extraPassNote.match(/(\d+)\s+pass(?:es)?/i);
+    const n = pm ? parseInt(pm[1], 10) : 1;
+    if (n > 1) flags.push(`${n}×`);
+  }
+  if (match && match[2]) {
+    const modeFlag = match[2].replace(/\s*8x/i, "").trim();
+    if (modeFlag) flags.push(modeFlag);
+  }
   const mObj = (state.models || []).find((m) => m.id.toLowerCase() === slug.toLowerCase());
   const base = mObj ? mObj.label : slug;
-  return tag ? `${base} (${tag})` : base;
+  return flags.length ? `${base} (${flags.join(" ")})` : base;
 }
 
 function formatEngineLine(r) {
@@ -1276,16 +1313,11 @@ function formatEngineLine(r) {
   for (const seg of segments) {
     const m = seg.match(/^([^,]+?)\s+on\s+([^,]+?)(?:,\s*(.+))?$/i);
     if (m) {
-      parts.push(friendlyModelName(m[1]));
+      parts.push(friendlyModelName(m[1], m[3]));
       const gpu = m[2].trim().replace(/^Apple\s+/i, "");
       if (gpu) parts.push(gpu);
-      if (m[3]) {
-        const pm = m[3].match(/(\d+\s+pass(?:es)?)/i);
-        if (pm) parts.push(pm[1].toLowerCase());
-      }
     } else if (/codeformer/i.test(seg)) {
-      const wm = seg.match(/\(w=[\d.]+\)/i);
-      parts.push(wm ? `Face AI ${wm[0]}` : "Face AI");
+      parts.push("Face AI");
     } else if (/apple vision document/i.test(seg)) {
       parts.push("Vision Card");
     } else if (/apple vision subject/i.test(seg)) {
@@ -1294,8 +1326,11 @@ function formatEngineLine(r) {
       parts.push("Fast resize");
     } else if (/fallback/i.test(seg)) {
       parts.push("Fallback resize");
-    } else if (/^pass\s*#\d+$/i.test(seg)) {
-      parts.push(seg);
+    } else if (/^\d+\s+pass(?:es)?(?:\s+from\s+\d+x\d+)?$/i.test(seg)) {
+      continue;
+    } else if (/^pass\s*#(\d+)$/i.test(seg)) {
+      const pm = seg.match(/^pass\s*#(\d+)$/i);
+      parts.push(`Run #${pm[1]}`);
     } else {
       parts.push(seg);
     }
@@ -1305,6 +1340,161 @@ function formatEngineLine(r) {
     : `${r.elapsedMs} ms`;
   parts.push(timeStr);
   return parts.join(" · ");
+}
+
+function hideHoverCue() {
+  if (!el.hoverCue) return;
+  el.hoverCue.classList.remove("visible");
+  el.hoverCue.classList.add("hidden");
+}
+
+function positionHoverCue(anchor, clientX, clientY) {
+  const tip = el.hoverCue;
+  if (!tip || !el.notchCard || !anchor) return;
+  const cardRect = el.notchCard.getBoundingClientRect();
+  const rect = anchor.getBoundingClientRect();
+  const tipW = tip.offsetWidth;
+  const tipH = tip.offsetHeight;
+  const pad = 12;
+
+  const centerX = Number.isFinite(clientX) ? clientX : (rect.left + rect.width / 2);
+  let left = centerX - tipW / 2;
+  const minLeft = Math.max(pad, cardRect.left + 10);
+  const maxLeft = Math.min(window.innerWidth - tipW - pad, Math.max(minLeft, cardRect.right - tipW - 10));
+  left = Math.max(minLeft, Math.min(left, maxLeft));
+
+  let top = Math.max(rect.bottom + 46, Number.isFinite(clientY) ? clientY + 56 : rect.bottom + 46);
+  if (top + tipH > window.innerHeight - pad) {
+    top = Math.max(pad, rect.top - tipH - 12);
+  }
+
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+function setHoverCue(target, text) {
+  if (!target) return;
+  const clean = String(text || "").trim();
+  target._hoverCueText = clean;
+  target.classList.toggle("has-hover-cue", Boolean(clean));
+  if (!clean && el.hoverCue && !el.hoverCue.classList.contains("hidden") && el.hoverCue._anchor === target) {
+    hideHoverCue();
+  }
+}
+
+function attachHoverCue(target) {
+  if (!target || target._hoverCueBound) return;
+  target._hoverCueBound = true;
+  const show = (ev) => {
+    const text = target._hoverCueText;
+    if (!text || !el.hoverCue || target.classList.contains("hidden") || el.notchCard.classList.contains("is-processing-lock")) {
+      hideHoverCue();
+      return;
+    }
+    el.hoverCue._anchor = target;
+    el.hoverCue.textContent = text;
+    el.hoverCue.classList.remove("hidden");
+    positionHoverCue(
+      target,
+      ev && Number.isFinite(ev.clientX) ? ev.clientX : NaN,
+      ev && Number.isFinite(ev.clientY) ? ev.clientY : NaN
+    );
+    requestAnimationFrame(() => {
+      if (el.hoverCue && !el.hoverCue.classList.contains("hidden")) {
+        el.hoverCue.classList.add("visible");
+      }
+    });
+  };
+  target.addEventListener("mouseenter", show);
+  target.addEventListener("mousemove", (ev) => {
+    if (el.hoverCue && !el.hoverCue.classList.contains("hidden") && el.hoverCue._anchor === target) {
+      positionHoverCue(target, ev.clientX, ev.clientY);
+    }
+  });
+  target.addEventListener("mouseleave", hideHoverCue);
+  target.addEventListener("pointerdown", hideHoverCue);
+}
+
+function clearResultHoverCues() {
+  hideHoverCue();
+  setHoverCue(el.engineLine, "");
+  setHoverCue(el.studioEngineLine, "");
+  setHoverCue(el.liveLine, "");
+  setHoverCue(el.studioFeedback, "");
+}
+
+function formatSourceHoverCue(fileName, width, height) {
+  if (!width || !height) return "";
+  const label = fileName || "Input image";
+  return `Original image: ${label} (${width} × ${height} px) before fixing or resizing.`;
+}
+
+function formatOutputHoverCue(resp) {
+  if (!resp || !resp.result) return "";
+  const r = resp.result;
+  const fmt = String(r.outputFormat || "img").toUpperCase();
+  const status = resp.clipboardCopied ? " — copied to clipboard." : " — ready to copy or save.";
+  return `Final output: ${r.outputWidth} × ${r.outputHeight} px, ${formatBytes(r.outputBytes)} ${fmt}${status}`;
+}
+
+function formatEngineHoverCue(r) {
+  if (!r) return "";
+  const note = String(r.upscaleNote || "").trim();
+  const timeStr = r.elapsedMs >= 1000
+    ? `${(r.elapsedMs / 1000).toFixed(1)}s`
+    : `${r.elapsedMs} ms`;
+  const parts = [];
+  let variationNum = 0;
+  const segments = note.split(/\s*·\s*/).filter(Boolean);
+
+  for (const seg of segments) {
+    const m = seg.match(/^([^,]+?)\s+on\s+([^,]+?)(?:,\s*(.+))?$/i);
+    if (m) {
+      const rawModel = m[1].trim();
+      const match = rawModel.match(/^([^\s(]+)(?:\s*\(([^)]+)\))?/);
+      const slug = match ? match[1] : rawModel;
+      const mObj = (state.models || []).find((x) => x.id.toLowerCase() === slug.toLowerCase());
+      const modelLabel = mObj ? mObj.label : slug;
+      const gpu = m[2].trim();
+      const extra = m[3] || "";
+      const passMatch = extra.match(/(\d+)\s+pass(?:es)?/i);
+      const passes = passMatch ? parseInt(passMatch[1], 10) : 1;
+      const hasTTA = Boolean(match && match[2] && /tta/i.test(match[2]));
+
+      let sentence = `Enhanced sharpness with ${modelLabel} AI`;
+      if (passes > 1 && hasTTA) {
+        sentence += ` (ran ${passes} AI passes + 8× edge smoothing)`;
+      } else if (passes > 1) {
+        sentence += ` (ran ${passes} AI passes to reach full size)`;
+      } else if (hasTTA) {
+        sentence += ` with 8× edge smoothing (TTA)`;
+      }
+      if (gpu) sentence += ` on ${gpu}`;
+      parts.push(sentence);
+    } else if (/codeformer/i.test(seg)) {
+      parts.push("Faces restored with CodeFormer Face AI");
+    } else if (/apple vision document/i.test(seg)) {
+      parts.push("Background stripped around ID card / document");
+    } else if (/apple vision subject/i.test(seg)) {
+      parts.push("Foreground subject cut out transparently");
+    } else if (/bypassed/i.test(seg)) {
+      parts.push("Resized directly without AI upscaling (image already met size)");
+    } else if (/fallback/i.test(seg)) {
+      parts.push("Resized with high-quality filter (AI engine fallback)");
+    } else if (/^pass\s*#(\d+)$/i.test(seg)) {
+      const pm = seg.match(/^pass\s*#(\d+)$/i);
+      variationNum = parseInt(pm[1], 10) || 0;
+    }
+  }
+
+  if (!parts.length) {
+    return `Processing finished in ${timeStr}.`;
+  }
+  let text = `${parts.join(". ")}. Finished in ${timeStr}.`;
+  if (variationNum > 0) {
+    text += ` Alternate variation #${variationNum} from Re-run.`;
+  }
+  return text;
 }
 
 function renderChecksInto(container, checks, onlyFailures = true) {
@@ -1338,7 +1528,15 @@ function showResult(resp) {
   renderChecksInto(el.checksLine, r.checks, true);
   renderChecksInto(el.studioChecksLine, r.checks, true);
 
-  el.engineLine.textContent = formatEngineLine(r);
+  const engineText = formatEngineLine(r);
+  const engineCue = formatEngineHoverCue(r);
+  el.engineLine.textContent = engineText;
+  setHoverCue(el.engineLine, engineCue);
+  if (el.studioEngineLine) {
+    el.studioEngineLine.textContent = engineText;
+    el.studioEngineLine.classList.remove("hidden");
+    setHoverCue(el.studioEngineLine, engineCue);
+  }
   el.resultBlock.classList.remove("hidden");
   el.studioResultActions.classList.remove("hidden");
 
@@ -1355,6 +1553,9 @@ function showResult(resp) {
   el.footerStatus.textContent = "";
   const tinyNote = isSmallOut ? " · 1:1 preview" : "";
   setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}${tinyNote}`);
+  const outCue = formatOutputHoverCue(resp);
+  setHoverCue(el.liveLine, outCue);
+  setHoverCue(el.studioFeedback, outCue);
 
   const failedCheck = (r.checks || []).find((c) => !c.passed);
   if (failedCheck) {
@@ -1422,6 +1623,7 @@ async function runProcess(variation = 0) {
 
   clearDoneBulge();
   const ruleText = commitRuleFromVisibleInput();
+  const runSig = currentConfigSignature();
   state.waitingForInput = false;
   state.processing = true;
   updateInteractionLock();
@@ -1436,10 +1638,12 @@ async function runProcess(variation = 0) {
   el.btnStudioRun.textContent = variation > 0 ? "Rerunning" : "Fixing";
   if (el.btnRetry) el.btnRetry.disabled = true;
   if (el.btnStudioRetry) el.btnStudioRetry.disabled = true;
-  el.footerStatus.textContent = variation > 0 ? `Thinking (Pass #${variation + 1})...` : "Thinking...";
+  el.footerStatus.textContent = variation > 0 ? `Thinking (Run #${variation + 1})...` : "Thinking...";
 
   el.resultBlock.classList.add("hidden");
   el.studioResultActions.classList.add("hidden");
+  if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
+  clearResultHoverCues();
   el.compareAfter.classList.add("hidden");
   el.compareLine.classList.add("hidden");
   setProgress(0);
@@ -1473,6 +1677,7 @@ async function runProcess(variation = 0) {
     });
     setProgress(100);
     state.processing = false;
+    state.lastConfigSig = runSig;
     succeeded = true;
     showResult(resp);
   } catch (err) {
@@ -1482,6 +1687,9 @@ async function runProcess(variation = 0) {
     if (state.hasResult && state.lastResp) {
       el.resultBlock.classList.remove("hidden");
       el.studioResultActions.classList.remove("hidden");
+      if (el.studioEngineLine && el.studioEngineLine.textContent) {
+        el.studioEngineLine.classList.remove("hidden");
+      }
       el.compareAfter.classList.remove("hidden");
       el.compareLine.classList.remove("hidden");
     }
@@ -1669,6 +1877,7 @@ async function runStitchA4() {
     el.btnStitchCopyLabel.textContent = copied ? "Copied" : "Copy";
     el.stitchFeedback.classList.remove("hint", "err");
     el.stitchFeedbackText.textContent = `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${formatEngineLine(r)}`;
+    setHoverCue(el.stitchFeedback, `${formatOutputHoverCue(resp)} ${formatEngineHoverCue(r)}`.trim());
 
     const failedCheck = (r.checks || []).find((c) => !c.passed);
     soundCue(failedCheck ? "error" : "done");
@@ -2198,7 +2407,12 @@ function wireEvents() {
   el.btnStudioRun.addEventListener("click", () => runProcess(0));
   const rerunNext = () => {
     if (!state.hasImage || state.processing) return;
-    runProcess((state.variation || 0) + 1);
+    if (state.batch && state.batch.total > 0 && state.studioTool !== "stitch") {
+      return rerunActiveBatchJob(true);
+    }
+    const sig = currentConfigSignature();
+    const sameConfig = state.hasResult && state.lastConfigSig === sig;
+    runProcess(sameConfig ? (state.variation || 0) + 1 : 0);
   };
   el.btnRetry.addEventListener("click", rerunNext);
   el.btnStudioRetry.addEventListener("click", rerunNext);
@@ -2867,6 +3081,15 @@ function renderGuideAnnotations() {
 }
 
 async function init() {
+  [
+    el.engineLine,
+    el.studioEngineLine,
+    el.sourceMeta,
+    el.liveLine,
+    el.studioFeedback,
+    el.stitchFeedback,
+  ].forEach(attachHoverCue);
+
   el.heroSub.textContent = `Drop an image here or press ${pasteKey}. Drop. Fix. Paste.`;
   el.btnPaste.title = `Paste image from clipboard (${pasteKey})`;
 
@@ -2937,7 +3160,17 @@ async function rerunActiveBatchJob(nextVar) {
   const j = activeBatchJob();
   if (!j) return;
   try {
-    const snap = await window.bbpRerunBatchJob(j.id, currentProcessOptions(0), Boolean(nextVar));
+    const opts = currentProcessOptions(0);
+    const sameConfig =
+      j.options &&
+      String(j.options.ruleText || "").trim().toLowerCase() === String(opts.ruleText || "").trim().toLowerCase() &&
+      j.options.modelId === opts.modelId &&
+      Boolean(j.options.ttaMode) === Boolean(opts.ttaMode) &&
+      j.options.upscaleMode === opts.upscaleMode &&
+      j.options.fitMode === opts.fitMode &&
+      j.options.removeBg === opts.removeBg &&
+      j.options.faceRestore === opts.faceRestore;
+    const snap = await window.bbpRerunBatchJob(j.id, opts, Boolean(nextVar && sameConfig));
     applyBatchSnapshot(snap);
     soundCue("start");
   } catch (err) {
@@ -3165,6 +3398,7 @@ function hydrateActiveBatchJob() {
   el.btnResetCompact.classList.remove("hidden");
   el.btnResetSingle.classList.remove("hidden");
   el.sourceMeta.textContent = `${active.fileName} · ${active.sourceWidth}×${active.sourceHeight}`;
+  setHoverCue(el.sourceMeta, formatSourceHoverCue(active.fileName, active.sourceWidth, active.sourceHeight));
 
   const batchBusy = Boolean(state.batch && (state.batch.queued + state.batch.running) > 0);
   const hydrateKey = `${active.id}:${batchBusy ? "batch_busy" : active.status}:${active.result ? active.result.elapsedMs : 0}:${active.outputPreviewUrl || ""}`;
@@ -3185,6 +3419,8 @@ function hydrateActiveBatchJob() {
       clearCompareGestures();
       el.resultBlock.classList.add("hidden");
       el.studioResultActions.classList.add("hidden");
+      if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
+      clearResultHoverCues();
       syncCompareZoom();
       el.compareProgress.classList.add("hidden");
       el.studioCompareProgress.classList.add("hidden");
@@ -3225,7 +3461,15 @@ function hydrateActiveBatchJob() {
 
       renderChecksInto(el.checksLine, r.checks || [], true);
       renderChecksInto(el.studioChecksLine, r.checks || [], true);
-      el.engineLine.textContent = formatEngineLine(r);
+      const engineText = formatEngineLine(r);
+      const engineCue = formatEngineHoverCue(r);
+      el.engineLine.textContent = engineText;
+      setHoverCue(el.engineLine, engineCue);
+      if (el.studioEngineLine) {
+        el.studioEngineLine.textContent = engineText;
+        el.studioEngineLine.classList.remove("hidden");
+        setHoverCue(el.studioEngineLine, engineCue);
+      }
       el.resultBlock.classList.remove("hidden");
       el.studioResultActions.classList.remove("hidden");
       [
@@ -3239,6 +3483,9 @@ function hydrateActiveBatchJob() {
 
       const tinyNote = isSmallOut ? " · 1:1 preview" : "";
       setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}${tinyNote}`);
+      const batchOutCue = formatOutputHoverCue(state.lastResp);
+      setHoverCue(el.liveLine, batchOutCue);
+      setHoverCue(el.studioFeedback, batchOutCue);
       if (state.studioMode && state.studioTool === "single") {
         setSingleStage("compare");
       }
@@ -3259,6 +3506,8 @@ function hydrateActiveBatchJob() {
       el.studioCompareStatus.classList.add("hidden");
       el.resultBlock.classList.add("hidden");
       el.studioResultActions.classList.add("hidden");
+      if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
+      clearResultHoverCues();
       syncCompareZoom();
       setFeedback("err", active.error || "Processing failed");
       renderStudioSingle();
