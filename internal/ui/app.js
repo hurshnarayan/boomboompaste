@@ -1023,6 +1023,7 @@ function setDotVeils(on) {
   if (el.studioDotVeil) el.studioDotVeil.classList.toggle("hidden", !active);
   if (el.compareWrap) el.compareWrap.classList.toggle("is-processing-img", active);
   if (el.studioCompareWrap) el.studioCompareWrap.classList.toggle("is-processing-img", active);
+  if (el.studioCanvas) el.studioCanvas.classList.toggle("is-processing-img", active);
 
   if (state.dotSwirlCompact) {
     if (active) state.dotSwirlCompact.start();
