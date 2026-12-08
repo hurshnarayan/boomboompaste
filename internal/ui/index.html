@@ -106,6 +106,7 @@
               <span class="compare-edge-label before" aria-hidden="true">Before</span>
               <span class="compare-edge-label after" aria-hidden="true">After</span>
               <button type="button" class="compare-scale-pill hidden" id="btnCompareScale" title="Toggle 1:1 actual pixel size vs scaled fit">1:1</button>
+              <span class="compare-hold-pill" aria-hidden="true">Original</span>
               <div class="dot-matrix-veil hidden" id="compactDotVeil" aria-hidden="true">
                 <span class="dot-matrix-stage" id="compactDotStage">Analyzing image</span>
                 <span class="dot-matrix-pct" id="compactDotPct">0%</span>
@@ -435,12 +436,6 @@
 
                 <!-- Studio Split Compare Stage -->
                 <div class="studio-compare-stage hidden" id="studioCompareStage">
-                  <div class="compare-zoom-bar hidden" id="studioCompareZoomBar">
-                    <div class="seg-group" id="compareZoomGroup">
-                      <button type="button" class="seg-btn active" data-zoom="actual" title="Real-life 1:1 pixel size (never stretches small images)">1:1 Real</button>
-                      <button type="button" class="seg-btn" data-zoom="fit" title="Zoom image to fill canvas">Fit</button>
-                    </div>
-                  </div>
                   <div class="studio-compare-wrap" id="studioCompareWrap">
                     <img id="studioImgBefore" alt="Before" draggable="false" />
                     <div class="compare-after" id="studioCompareAfter">
@@ -458,6 +453,13 @@
                       <div class="compare-progress-fill" id="studioCompareProgressFill"></div>
                     </div>
                   </div>
+                  <div class="compare-zoom-bar hidden" id="studioCompareZoomBar">
+                    <div class="seg-group" id="compareZoomGroup">
+                      <button type="button" class="seg-btn active" data-zoom="actual" title="Real-life 1:1 pixel size (never stretches small images)">1:1 Real</button>
+                      <button type="button" class="seg-btn" data-zoom="fit" title="Zoom image to fill canvas">Fit</button>
+                    </div>
+                  </div>
+                  <span class="compare-hold-pill studio-hold-pill" aria-hidden="true">Original</span>
                 </div>
               </div>
 
