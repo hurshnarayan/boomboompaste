@@ -621,10 +621,17 @@ function triggerDoneBulge(resp) {
   clearDoneBulge();
   if (state.expanded) return;
 
-  const r = resp.result;
+  const r = resp.result || {};
   el.peekDoneBadge.classList.toggle("warn", !resp.clipboardCopied);
   el.peekDoneTitle.textContent = resp.clipboardCopied ? "Copied to clipboard" : "Done — ready to copy";
-  el.peekDoneSub.textContent = `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.elapsedMs} ms`;
+  if (resp.fromCopyAction) {
+    const dims = r.outputWidth && r.outputHeight ? `${r.outputWidth}×${r.outputHeight}` : "";
+    const size = r.outputBytes ? formatBytes(r.outputBytes) : "";
+    const fmt = r.outputFormat ? String(r.outputFormat).toUpperCase() : "";
+    el.peekDoneSub.textContent = [dims, size, fmt].filter(Boolean).join(" · ") || "Ready to paste";
+  } else {
+    el.peekDoneSub.textContent = `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.elapsedMs} ms`;
+  }
 
   state.bulging = true;
   syncPeekVisuals();
@@ -645,11 +652,19 @@ window.__setNotchExpanded = function (open) {
   if (state.expanded) {
     clearDoneBulge();
     clearAttention();
+    state._pendingCopyBulge = null;
     if (changed) soundCue("hover");
   }
   syncPeekVisuals();
   syncArcZone(currentCardWidth());
   syncAutoOrbitLoop();
+  if (!state.expanded && changed && !state.pickingFile && state._pendingCopyBulge) {
+    const pending = state._pendingCopyBulge;
+    state._pendingCopyBulge = null;
+    if (Date.now() - pending.at <= 5000) {
+      triggerDoneBulge(pending.resp);
+    }
+  }
 };
 
 function setPinned(next, syncNative = true) {
@@ -1044,6 +1059,7 @@ function resetSingleToInitial(skipBatchRemove = false) {
     }
   }
   clearDoneBulge();
+  clearPendingCopyState();
   state.hasImage = false;
   state.hasResult = false;
   state.sourceInfo = null;
@@ -1061,6 +1077,7 @@ function resetSingleToInitial(skipBatchRemove = false) {
   el.btnResetSingle.classList.add("hidden");
   el.activeView.classList.add("hidden");
   el.idleView.classList.remove("hidden");
+  clearPendingCopyState();
   el.resultBlock.classList.add("hidden");
   el.studioResultActions.classList.add("hidden");
   if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
@@ -1541,15 +1558,12 @@ function showResult(resp) {
   el.resultBlock.classList.remove("hidden");
   el.studioResultActions.classList.remove("hidden");
 
-  const copied = resp.clipboardCopied;
-  [
-    [el.btnCopy, el.btnCopyLabel],
-    [el.btnStudioCopy, el.btnStudioCopyLabel],
-  ].forEach(([btn, lbl]) => {
-    btn.classList.toggle("primary", !copied);
-    btn.classList.toggle("copied", copied);
-    lbl.textContent = copied ? "Copied" : "Copy";
-  });
+  if (resp.clipboardCopied) {
+    flashCopiedButtons();
+  } else {
+    clearCopyResetTimer();
+    setCopyButtonsState(false);
+  }
 
   el.footerStatus.textContent = "";
   const tinyNote = isSmallOut ? " · 1:1 preview" : "";
@@ -1641,6 +1655,7 @@ async function runProcess(variation = 0) {
   if (el.btnStudioRetry) el.btnStudioRetry.disabled = true;
   el.footerStatus.textContent = variation > 0 ? `Thinking (Run #${variation + 1})...` : "Thinking...";
 
+  clearPendingCopyState();
   el.resultBlock.classList.add("hidden");
   el.studioResultActions.classList.add("hidden");
   if (el.studioEngineLine) el.studioEngineLine.classList.add("hidden");
@@ -1872,10 +1887,13 @@ async function runStitchA4() {
     renderChecksInto(el.stitchChecksLine, resp.result.checks, true);
 
     const r = resp.result;
-    const copied = resp.clipboardCopied;
-    el.btnStitchCopy.classList.toggle("primary", !copied);
-    el.btnStitchCopy.classList.toggle("copied", copied);
-    el.btnStitchCopyLabel.textContent = copied ? "Copied" : "Copy";
+    const stitchTargets = [[el.btnStitchCopy, el.btnStitchCopyLabel]];
+    if (resp.clipboardCopied) {
+      flashCopiedButtons(stitchTargets);
+    } else {
+      clearCopyResetTimer();
+      setCopyButtonsState(false, stitchTargets);
+    }
     el.stitchFeedback.classList.remove("hint", "err");
     el.stitchFeedbackText.textContent = `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${formatEngineLine(r)}`;
     setHoverCue(el.stitchFeedback, `${formatOutputHoverCue(resp)} ${formatEngineHoverCue(r)}`.trim());
@@ -1962,6 +1980,42 @@ async function handlePaste() {
   }
 }
 
+const COPY_RESET_MS = 2200;
+
+function clearCopyResetTimer() {
+  if (state._copyResetTimer) {
+    clearTimeout(state._copyResetTimer);
+    state._copyResetTimer = null;
+  }
+}
+
+function clearPendingCopyState() {
+  clearCopyResetTimer();
+  state._pendingCopyBulge = null;
+}
+
+function setCopyButtonsState(copied, targets) {
+  const list = targets || [
+    [el.btnCopy, el.btnCopyLabel],
+    [el.btnStudioCopy, el.btnStudioCopyLabel],
+  ];
+  list.forEach(([btn, lbl]) => {
+    if (!btn || !lbl) return;
+    btn.classList.toggle("primary", !copied);
+    btn.classList.toggle("copied", Boolean(copied));
+    lbl.textContent = copied ? "Copied" : "Copy";
+  });
+}
+
+function flashCopiedButtons(targets) {
+  clearCopyResetTimer();
+  setCopyButtonsState(true, targets);
+  state._copyResetTimer = setTimeout(() => {
+    state._copyResetTimer = null;
+    setCopyButtonsState(false, targets);
+  }, COPY_RESET_MS);
+}
+
 async function handleCopyAgain(btn, lbl) {
   try {
     const j = state.batch && state.batch.total > 0 && state.studioTool !== "stitch" ? activeBatchJob() : null;
@@ -1970,9 +2024,20 @@ async function handleCopyAgain(btn, lbl) {
     } else {
       await window.bbpCopyAgain();
     }
-    btn.classList.remove("primary");
-    btn.classList.add("copied");
-    lbl.textContent = "Copied";
+    if (btn === el.btnStitchCopy) {
+      flashCopiedButtons([[btn, lbl]]);
+    } else {
+      flashCopiedButtons();
+    }
+    const copiedResult = j ? j.result : (state.lastResp && state.lastResp.result ? state.lastResp.result : null);
+    state._pendingCopyBulge = {
+      resp: {
+        result: copiedResult || { outputWidth: 0, outputHeight: 0, outputBytes: 0, outputFormat: "" },
+        clipboardCopied: true,
+        fromCopyAction: true,
+      },
+      at: Date.now(),
+    };
     el.footerStatus.textContent = `Copied to clipboard — press ${pasteKey} anywhere`;
     soundCue("copy");
   } catch (err) {
@@ -3473,14 +3538,8 @@ function hydrateActiveBatchJob() {
       }
       el.resultBlock.classList.remove("hidden");
       el.studioResultActions.classList.remove("hidden");
-      [
-        [el.btnCopy, el.btnCopyLabel],
-        [el.btnStudioCopy, el.btnStudioCopyLabel],
-      ].forEach(([btn, lbl]) => {
-        btn.classList.add("primary");
-        btn.classList.remove("copied");
-        lbl.textContent = "Copy";
-      });
+      clearCopyResetTimer();
+      setCopyButtonsState(false);
 
       const tinyNote = isSmallOut ? " · 1:1 preview" : "";
       setFeedback("ok", `${r.outputWidth}×${r.outputHeight} · ${formatBytes(r.outputBytes)} · ${r.outputFormat.toUpperCase()}${tinyNote}`);
