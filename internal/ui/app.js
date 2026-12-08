@@ -2038,7 +2038,7 @@ async function handleCopyAgain(btn, lbl) {
       },
       at: Date.now(),
     };
-    el.footerStatus.textContent = `Copied to clipboard — press ${pasteKey} anywhere`;
+    el.footerStatus.textContent = "";
     soundCue("copy");
   } catch (err) {
     el.footerStatus.textContent = String(err);
