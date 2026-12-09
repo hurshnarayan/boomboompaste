@@ -2857,6 +2857,21 @@ function wireEvents() {
       if (e.target === el.modelModal) openModelModal(false);
     });
   }
+  if (el.modelPopoverCard) {
+    el.modelPopoverCard.addEventListener("mouseenter", () => {
+      if (modelHoverLeaveTimer) {
+        clearTimeout(modelHoverLeaveTimer);
+        modelHoverLeaveTimer = null;
+      }
+    });
+    el.modelPopoverCard.addEventListener("mouseleave", () => {
+      if (!state.modelModalOpen) return;
+      if (modelHoverLeaveTimer) clearTimeout(modelHoverLeaveTimer);
+      modelHoverLeaveTimer = setTimeout(() => {
+        if (state.modelModalOpen) openModelModal(false);
+      }, 90);
+    });
+  }
 
   if (el.btnGuideCompact) el.btnGuideCompact.addEventListener("click", () => openGuide(!state.guideOpen));
   if (el.btnGuideStudio) el.btnGuideStudio.addEventListener("click", () => openGuide(!state.guideOpen));
@@ -2945,12 +2960,13 @@ function renderModelModalList() {
 
 function syncOverlayInteractive() {
   if (window.bbpSetOverlayInteractive) {
-    window.bbpSetOverlayInteractive(Boolean(state.modelModalOpen || state.guideOpen)).catch(() => {});
+    window.bbpSetOverlayInteractive(Boolean(state.guideOpen)).catch(() => {});
   }
 }
 
 let activeModelAnchor = null;
 let modelCloseTimer = null;
+let modelHoverLeaveTimer = null;
 
 function openModelModal(open, anchorEl) {
   const next = !!open;
@@ -2964,6 +2980,10 @@ function openModelModal(open, anchorEl) {
     clearTimeout(modelCloseTimer);
     modelCloseTimer = null;
   }
+  if (modelHoverLeaveTimer) {
+    clearTimeout(modelHoverLeaveTimer);
+    modelHoverLeaveTimer = null;
+  }
 
   const trigger = anchorEl || activeModelAnchor || (state.studioMode ? el.btnModelStudio : el.btnModelCompact);
   state.modelModalOpen = next;
@@ -2974,20 +2994,26 @@ function openModelModal(open, anchorEl) {
     renderModelModalList();
     el.modelModal.classList.remove("hidden");
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const cardRect = el.notchCard
+      ? el.notchCard.getBoundingClientRect()
+      : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth, height: window.innerHeight };
     const popW = 248;
 
-    // Measure full natural height cleanly (fits all 7 models without clipping)
+    // Measure full natural height cleanly, bounded within the active card
     card.style.transition = "none";
     card.style.width = `${popW}px`;
     card.style.height = "auto";
-    const naturalH = Math.min(card.scrollHeight || 352, vh - 18);
+    const maxAvailH = Math.max(160, cardRect.height - 16);
+    const naturalH = Math.min(card.scrollHeight || 352, maxAvailH);
 
-    const r = trigger ? trigger.getBoundingClientRect() : { left: (vw - popW) / 2, top: 48, width: popW, height: 34 };
+    const r = trigger ? trigger.getBoundingClientRect() : { left: cardRect.left + 12, top: cardRect.top + 48, width: popW, height: 34 };
     const startRadius = trigger && trigger.classList.contains("model-trigger-btn") ? "999px" : "10px";
-    const targetLeft = Math.max(10, Math.min(r.left, vw - popW - 10));
-    const targetTop = Math.max(10, Math.min(r.top, vh - naturalH - 10));
+    const minLeft = cardRect.left + 8;
+    const maxLeft = Math.max(minLeft, cardRect.right - popW - 8);
+    const minTop = cardRect.top + 8;
+    const maxTop = Math.max(minTop, cardRect.bottom - naturalH - 8);
+    const targetLeft = Math.max(minLeft, Math.min(r.left, maxLeft));
+    const targetTop = Math.max(minTop, Math.min(r.top, maxTop));
 
     // Start directly inside the button's exact rect
     card.classList.add("is-morphing-closed");
