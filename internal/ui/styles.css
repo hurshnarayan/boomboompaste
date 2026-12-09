@@ -152,7 +152,18 @@ html.platform-mac.notch-open.studio-open .vignette {
     background-color 140ms ease 120ms,
     border-color 140ms ease 120ms,
     box-shadow 220ms ease;
-  will-change: width, height, margin-top, border-radius;
+  will-change: width, height, margin-top, border-radius, transform;
+}
+
+.notch-card.is-notch-catch:not(.expanded) {
+  animation: notchPillCatch 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes notchPillCatch {
+  0% { transform: scale(1, 1); }
+  32% { transform: scale(0.92, 1.18); }
+  68% { transform: scale(1.04, 0.96); }
+  100% { transform: scale(1, 1); }
 }
 
 /* Concave curved top-edge notch ears on sideways bubble / done bulge / expanded macOS card */
@@ -482,6 +493,26 @@ html:not(.platform-mac) .notch-card.expanded {
     opacity 220ms ease 90ms,
     transform 340ms cubic-bezier(0.22, 1, 0.36, 1) 50ms,
     filter 220ms ease 70ms;
+}
+
+.notch-card.expanded .top-row,
+.notch-card.expanded .bottom-row {
+  animation: notchRowSettle 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notch-card.expanded .bottom-row {
+  animation-delay: 36ms;
+}
+
+@keyframes notchRowSettle {
+  from {
+    opacity: 0.72;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Top micro-chrome */
@@ -1743,6 +1774,19 @@ html:not(.platform-mac) .notch-card.expanded {
   color: var(--text-primary);
 }
 
+.nav-pill:active,
+.sidebar-preset-btn:active,
+.sidebar-model-card:active,
+.model-trigger-btn:active,
+.settings-row-btn:active {
+  transform: scale(0.972);
+}
+
+.nav-pill.active .nav-badge {
+  transform: scale(1.06);
+  transition: transform 240ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
 .nav-pill.active {
   background: rgba(255, 255, 255, 0.075);
   border-color: transparent;
@@ -2402,6 +2446,17 @@ html:not(.platform-mac) .notch-card.expanded {
   pointer-events: none;
 }
 
+.is-morph-hit {
+  animation: morphAnchorCatch 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes morphAnchorCatch {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(0.955, 1.03); }
+  66% { transform: scale(1.018, 0.986); }
+  100% { transform: scale(1, 1); }
+}
+
 .sidebar-model-top {
   display: flex;
   align-items: center;
@@ -2565,7 +2620,34 @@ html:not(.platform-mac) .notch-card.expanded {
   gap: 8px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.14s ease;
+  opacity: 0;
+  transform: translateY(5px) scale(0.985);
+  transition:
+    background 0.14s ease,
+    opacity 180ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.morph-menu-card.is-open .morph-menu-row {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    background 0.14s ease,
+    opacity 190ms ease calc(40ms + var(--i, 0) * 16ms),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1) calc(35ms + var(--i, 0) * 16ms);
+}
+
+.morph-menu-card.is-submerging .morph-menu-row {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+  transition:
+    opacity 70ms ease,
+    transform 130ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.morph-menu-row.is-picked {
+  transform: scale(0.968) !important;
+  background: rgba(255, 255, 255, 0.10) !important;
 }
 
 .morph-menu-row + .morph-menu-row {
