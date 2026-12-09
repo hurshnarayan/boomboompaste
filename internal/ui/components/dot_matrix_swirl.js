@@ -1,6 +1,6 @@
 /**
  * DotMatrixSwirlOverlay
- * Translucent, edge-to-edge animated dot-matrix canvas matching BoomBoomPaste's
+ * Translucent, edge-to-edge animated dot-matrix canvas matching Sizzie's
  * smoked obsidian & icy periwinkle (#9EC1FF / #E4ECFF) palette.
  */
 (function (global) {

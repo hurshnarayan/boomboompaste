@@ -88,7 +88,7 @@ func NewProcessor(upscaler *upscayl.Runner, outDir string) *Processor {
 	}
 }
 
-// Process executes the full BoomBoomPaste pipeline and returns the verified result.
+// Process executes the full Sizzie pipeline and returns the verified result.
 func (p *Processor) Process(ctx context.Context, req Request) (Result, error) {
 	started := time.Now()
 

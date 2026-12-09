@@ -43,7 +43,7 @@ func main() {
 	}
 	defer backend.Close()
 
-	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "BoomBoomPaste", "webview2")
+	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "Sizzie", "webview2")
 	_ = os.MkdirAll(dataPath, 0o755)
 
 	const canvasW = 860
@@ -54,7 +54,7 @@ func main() {
 		AutoFocus: false,
 		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
-			Title:  "BoomBoomPaste",
+			Title:  "Sizzie",
 			Width:  canvasW,
 			Height: canvasH,
 			Center: false,

@@ -7,7 +7,7 @@ const SOUND_BY_PRESET = ['drum', 'soundbar', 'boombox', 'drumkit', 'speaker']
 const FAQS = [
   {
     q: 'does my photo or signature ever get uploaded anywhere?',
-    a: 'never. boomboompaste runs 100% locally on your own computer. there is no cloud server, no upload queue, and no account required—critical for personal ids, passports, and signatures.',
+    a: 'never. sizzie runs 100% locally on your own computer. there is no cloud server, no upload queue, and no account required—critical for personal ids, passports, and signatures.',
   },
   {
     q: 'why does upscayl run before resizing instead of after?',
@@ -19,7 +19,7 @@ const FAQS = [
   },
   {
     q: 'how does instant clipboard paste save time?',
-    a: 'on windows 11, boomboompaste copies the verified output file (CF_HDROP) straight to your clipboard as soon as it finishes, so you can press Ctrl+V directly into file upload forms.',
+    a: 'on windows 11, sizzie copies the verified output file (CF_HDROP) straight to your clipboard as soon as it finishes, so you can press Ctrl+V directly into file upload forms.',
   },
   {
     q: 'why images only—no pdfs for now?',
@@ -77,7 +77,7 @@ export default function ManifestoAndFaq() {
               every time a portal asks for <code>200x230 20-50kb jpg</code>, people end up uploading passport photos and signatures to strangers&apos; servers, guessing settings, and hoping the result isn&apos;t blurry.
             </p>
             <p>
-              boomboompaste puts the whole studio on your own machine:{' '}
+              sizzie puts the whole studio on your own machine:{' '}
               <mark className="marker-highlight">
                 nothing ever reaches a server, there are zero usage limits, and your own gpu does the heavy lifting for free.
               </mark>
@@ -173,7 +173,7 @@ export default function ManifestoAndFaq() {
                   <strong>(╯°□°)╯ ︵ ┻━┻</strong>
                 </div>
                 <div className="meme-punchline">
-                  <i className="fa-solid fa-bolt" /> boomboompaste → 34.2 KB ✓
+                  <i className="fa-solid fa-bolt" /> sizzie → 34.2 KB ✓
                 </div>
               </div>
 
