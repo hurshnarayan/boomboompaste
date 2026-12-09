@@ -2163,8 +2163,8 @@ async function handleCopyAgain(btn, lbl) {
 async function flushForSystemDialog(actionFn, onDone, reopenAfter = true) {
   if (state.pickingFile) return;
   state.pickingFile = true;
+  const wasExpanded = state.expanded;
   try {
-    const wasExpanded = state.expanded;
     window.__setNotchExpanded(false);
     await window.bbpSetExpanded(false).catch(() => {});
     if (wasExpanded) {
@@ -2172,11 +2172,11 @@ async function flushForSystemDialog(actionFn, onDone, reopenAfter = true) {
     }
     const res = await actionFn();
     if (onDone) onDone(res);
-    if (reopenAfter) {
+    if (reopenAfter && (wasExpanded || state.studioMode || state.pinned)) {
       await window.bbpSetExpanded(true).catch(() => {});
     }
   } catch (_) {
-    if (reopenAfter && (state.studioMode || state.pinned)) {
+    if (reopenAfter && (wasExpanded || state.studioMode || state.pinned)) {
       await window.bbpSetExpanded(true).catch(() => {});
     }
   } finally {
