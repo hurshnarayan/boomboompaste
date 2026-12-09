@@ -736,17 +736,10 @@ function triggerDoneBulge(resp) {
   }, 2100);
 }
 
-let notchRippleTimer = null;
-
 window.__setNotchExpanded = function (open) {
   const next = !!open;
   const changed = state.expanded !== next;
   state.expanded = next;
-  if (notchRippleTimer) {
-    clearTimeout(notchRippleTimer);
-    notchRippleTimer = null;
-  }
-  el.notchCard.classList.remove("is-notch-ripple");
   el.notchCard.classList.toggle("expanded", state.expanded);
   document.documentElement.classList.toggle("notch-open", state.expanded);
   if (state.expanded) {
@@ -754,16 +747,6 @@ window.__setNotchExpanded = function (open) {
     clearAttention();
     state._pendingCopyBulge = null;
     if (changed) soundCue("hover");
-  } else if (changed) {
-    notchRippleTimer = setTimeout(() => {
-      if (!state.expanded && !state.processing) {
-        el.notchCard.classList.remove("is-notch-ripple");
-        void el.notchCard.offsetWidth;
-        el.notchCard.classList.add("is-notch-ripple");
-        soundCue("tick");
-        setTimeout(() => el.notchCard.classList.remove("is-notch-ripple"), 420);
-      }
-    }, 215);
   }
   syncPeekVisuals();
   syncArcZone(currentCardWidth());
@@ -2939,7 +2922,6 @@ function getModelMorphMenu() {
         syncOverlayInteractive();
         if (isOpen) soundCue("hover");
       },
-      onSubmerge: () => soundCue("tick"),
     });
   }
   return modelMorphMenu;
