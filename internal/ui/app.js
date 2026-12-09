@@ -2916,7 +2916,7 @@ function getModelMorphMenu() {
       listEl: el.modelModalList,
       boundsEl: el.notchCard,
       width: 248,
-      hoverCloseDelayMs: 95,
+      hoverCloseDelayMs: 0,
       onOpenChange: (isOpen) => {
         state.modelModalOpen = isOpen;
         syncOverlayInteractive();
