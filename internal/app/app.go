@@ -34,6 +34,8 @@ type BootstrapData struct {
 	AppName     string                     `json:"appName"`
 	Tagline     string                     `json:"tagline"`
 	FaceRestore pipeline.FaceRestoreStatus `json:"faceRestore"`
+	Account     AccountState               `json:"account"`
+	Settings    AppSettings                `json:"settings"`
 }
 
 // ParseRuleResponse returns live validation of the one-line rule input.
@@ -142,6 +144,10 @@ type App struct {
 	cancelProcess context.CancelFunc
 	prevVersion   int64
 	batch         *batchManager
+	configDir     string
+	account       AccountState
+	settings      AppSettings
+	pendingAuth   *pendingAuthChallenge
 }
 
 // NewApp constructs the BoomBoomPaste backend and starts local asset serving.
@@ -158,7 +164,9 @@ func NewApp(uiFS fs.FS) (*App, error) {
 		upscaler:  runner,
 		processor: proc,
 		batch:     newBatchManager(),
+		configDir: defaultConfigDir(),
 	}
+	a.loadPersistedState()
 
 	if err := a.startLocalServer(uiFS); err != nil {
 		return nil, err
@@ -224,15 +232,23 @@ func (a *App) handlePreview(getter func() []byte) http.HandlerFunc {
 	}
 }
 
-// Bootstrap returns initial presets, discovered models, and brand strings.
+// Bootstrap returns initial presets, discovered models, account state, and preferences.
 func (a *App) Bootstrap() BootstrapData {
+	acc := a.GetAccountState()
+	cfg := a.GetSettings()
+	defRule := cfg.DefaultRule
+	if defRule == "" {
+		defRule = defaultRuleText
+	}
 	return BootstrapData{
 		Presets:     rules.Presets(),
 		Models:      a.upscaler.AvailableModels(),
-		DefaultRule: "200x230 20-50kb jpg",
+		DefaultRule: defRule,
 		AppName:     "BoomBoomPaste",
 		Tagline:     "Drop. Fix. Paste",
 		FaceRestore: pipeline.GetFaceRestoreStatus(),
+		Account:     acc,
+		Settings:    cfg,
 	}
 }
 
