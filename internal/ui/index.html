@@ -357,7 +357,7 @@
               </div>
 
               <div class="sidebar-bottom">
-                <div class="sidebar-account-dock glass-surface" id="sidebarAccountDock">
+                <div class="sidebar-account-dock" id="sidebarAccountDock">
                   <button type="button" class="sidebar-account-btn" id="btnSidebarAccount" title="Account &amp; Plan">
                     <span class="account-avatar" id="sidebarAvatar">
                       <span class="material-symbols-rounded" id="sidebarAvatarIcon">person</span>
@@ -369,7 +369,7 @@
                       <span class="account-sub" id="sidebarAccountSub">Sign in or upgrade</span>
                     </span>
                   </button>
-                  <button type="button" class="icon-btn glass-btn sidebar-gear-btn" id="btnSidebarSettings" title="Settings &amp; Billing" aria-label="Settings">
+                  <button type="button" class="sidebar-gear-btn" id="btnSidebarSettings" title="Settings &amp; Billing" aria-label="Settings">
                     <span class="material-symbols-rounded">settings</span>
                   </button>
                 </div>
@@ -796,8 +796,8 @@
                   </header>
 
                   <div class="settings-group-label">Plan</div>
-                  <div class="settings-card glass-card">
-                    <div class="settings-billing-summary">
+                  <div class="settings-card glass-card settings-card-grouped">
+                    <div class="settings-row">
                       <div class="settings-plan-info">
                         <div class="settings-plan-top">
                           <strong class="settings-card-heading" id="billPlanName">Free Plan</strong>
@@ -810,32 +810,32 @@
                         <span class="settings-price-unit" id="billPlanCycle">/forever</span>
                       </div>
                     </div>
-                  </div>
 
-                  <div class="settings-card glass-card">
-                    <div class="settings-billing-action-row">
-                      <div>
-                        <strong class="settings-row-title" id="billActionTitle">Unlock Pro Lifetime · $15 (or ₹499)</strong>
-                        <p class="settings-row-sub" id="billActionSub">One-time purchase · 3 devices · UPI, Card, Apple Pay &amp; PayPal.</p>
+                    <div class="settings-row settings-row-col">
+                      <div class="settings-billing-action-row">
+                        <div>
+                          <strong class="settings-row-title" id="billActionTitle">Unlock Pro Lifetime · $15 (or ₹499)</strong>
+                          <p class="settings-row-sub" id="billActionSub">One-time purchase · 3 devices · UPI, Card, Apple Pay &amp; PayPal.</p>
+                        </div>
+                        <div class="settings-cta-row">
+                          <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnBillCheckout">Upgrade now</button>
+                          <button type="button" class="glass-pill settings-lg-pill" id="btnBillToggleKey">Enter key</button>
+                        </div>
                       </div>
-                      <div class="settings-cta-row">
-                        <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnBillCheckout">Upgrade now</button>
-                        <button type="button" class="glass-pill settings-lg-pill" id="btnBillToggleKey">Enter key</button>
+                      <div class="settings-key-drawer hidden" id="billKeyDrawer">
+                        <div class="settings-key-input-row">
+                          <input
+                            type="text"
+                            id="billKeyInput"
+                            class="settings-input"
+                            placeholder="SIZ-XXXX-XXXX-XXXX"
+                            autocomplete="off"
+                            spellcheck="false"
+                          />
+                          <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnBillActivateKey">Activate</button>
+                        </div>
+                        <span class="settings-key-feedback hidden" id="billKeyFeedback"></span>
                       </div>
-                    </div>
-                    <div class="settings-key-drawer hidden" id="billKeyDrawer">
-                      <div class="settings-key-input-row">
-                        <input
-                          type="text"
-                          id="billKeyInput"
-                          class="settings-input"
-                          placeholder="SIZ-XXXX-XXXX-XXXX"
-                          autocomplete="off"
-                          spellcheck="false"
-                        />
-                        <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnBillActivateKey">Activate</button>
-                      </div>
-                      <span class="settings-key-feedback hidden" id="billKeyFeedback"></span>
                     </div>
                   </div>
 
