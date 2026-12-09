@@ -2505,11 +2505,6 @@ html:not(.platform-mac) .notch-card.expanded {
   color: rgba(255, 255, 255, 0.64);
 }
 
-.model-popover-tta .seg-btn {
-  padding: 2px 7px;
-  font-size: 10px;
-}
-
 .model-popover-list {
   flex: 1;
   min-height: 0;
