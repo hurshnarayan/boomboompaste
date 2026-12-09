@@ -156,8 +156,8 @@ const el = {
   modelMetaStudio: document.getElementById("modelMetaStudio"),
   studioTTARow: document.getElementById("studioTTARow"),
   modelModal: document.getElementById("modelModal"),
+  modelPopoverCard: document.getElementById("modelPopoverCard"),
   modelModalList: document.getElementById("modelModalList"),
-  btnCloseModelModal: document.getElementById("btnCloseModelModal"),
   guideOverlay: document.getElementById("guideOverlay"),
   guideSvg: document.getElementById("guideSvg"),
   guidePaths: document.getElementById("guidePaths"),
@@ -2850,11 +2850,10 @@ function wireEvents() {
     else state.stitch.frontCrop = DEFAULT_CROP();
     slotCropCtrl.setRect(DEFAULT_CROP());
   });
-  if (el.btnModelCompact) el.btnModelCompact.addEventListener("click", () => openModelModal(true));
-  if (el.btnModelStudio) el.btnModelStudio.addEventListener("click", () => openModelModal(true));
-  if (el.btnCloseModelModal) el.btnCloseModelModal.addEventListener("click", () => openModelModal(false));
+  if (el.btnModelCompact) el.btnModelCompact.addEventListener("click", () => openModelModal(!state.modelModalOpen, el.btnModelCompact));
+  if (el.btnModelStudio) el.btnModelStudio.addEventListener("click", () => openModelModal(!state.modelModalOpen, el.btnModelStudio));
   if (el.modelModal) {
-    el.modelModal.addEventListener("click", (e) => {
+    el.modelModal.addEventListener("mousedown", (e) => {
       if (e.target === el.modelModal) openModelModal(false);
     });
   }
@@ -2900,55 +2899,39 @@ function renderModelModalList() {
   if (!el.modelModalList) return;
   el.modelModalList.innerHTML = "";
   for (const m of state.models) {
+    const active = m.id === state.modelId;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "model-option-card" + (m.id === state.modelId ? " active" : "");
+    btn.className = "model-popover-row" + (active ? " active" : "");
+    btn.title = [m.description, m.constraint ? `Constraint: ${m.constraint}` : ""].filter(Boolean).join(" — ");
 
-    const head = document.createElement("div");
-    head.className = "model-card-head";
-    const titleRow = document.createElement("div");
-    titleRow.className = "model-card-title-row";
+    const textCol = document.createElement("div");
+    textCol.className = "model-row-text";
     const nameEl = document.createElement("span");
-    nameEl.className = "model-card-name";
+    nameEl.className = "model-row-name";
     nameEl.textContent = m.label;
-    titleRow.appendChild(nameEl);
+    const subEl = document.createElement("span");
+    subEl.className = "model-row-sub";
+    subEl.textContent = [m.bestFor, m.speedNote ? m.speedNote.split("·")[0].trim() : ""].filter(Boolean).join(" · ");
+    textCol.appendChild(nameEl);
+    textCol.appendChild(subEl);
+    btn.appendChild(textCol);
 
-    const badge = document.createElement("span");
-    badge.className = "model-card-badge" + (m.recommended ? " recommended" : "");
-    badge.textContent = m.badge || "4x";
-    head.appendChild(titleRow);
-    head.appendChild(badge);
-    btn.appendChild(head);
-
-    if (m.description) {
-      const desc = document.createElement("p");
-      desc.className = "model-card-desc";
-      desc.textContent = m.description;
-      btn.appendChild(desc);
+    const rightCol = document.createElement("div");
+    rightCol.className = "model-row-right";
+    if (m.badge) {
+      const badge = document.createElement("span");
+      badge.className = "model-row-badge";
+      badge.textContent = m.badge;
+      rightCol.appendChild(badge);
     }
-
-    const meta = document.createElement("div");
-    meta.className = "model-card-meta";
-    if (m.speedNote) {
-      const sChip = document.createElement("span");
-      sChip.className = "model-chip speed";
-      sChip.textContent = m.speedNote;
-      meta.appendChild(sChip);
+    if (active) {
+      const chk = document.createElement("span");
+      chk.className = "material-symbols-rounded model-row-check";
+      chk.textContent = "check";
+      rightCol.appendChild(chk);
     }
-    if (m.bestFor) {
-      const bChip = document.createElement("span");
-      bChip.className = "model-chip";
-      bChip.textContent = m.bestFor;
-      meta.appendChild(bChip);
-    }
-    btn.appendChild(meta);
-
-    if (m.constraint) {
-      const cEl = document.createElement("div");
-      cEl.className = "model-card-constraint";
-      cEl.textContent = "Constraint: " + m.constraint;
-      btn.appendChild(cEl);
-    }
+    btn.appendChild(rightCol);
 
     btn.addEventListener("click", () => {
       state.modelId = m.id;
@@ -2966,16 +2949,69 @@ function syncOverlayInteractive() {
   }
 }
 
-function openModelModal(open) {
+function positionModelPopover(anchorEl) {
+  const card = el.modelPopoverCard;
+  if (!card) return;
+  const trigger = anchorEl || (state.studioMode ? el.btnModelStudio : el.btnModelCompact);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const popW = 266;
+  const maxH = Math.min(336, vh - 16);
+  card.style.maxHeight = `${maxH}px`;
+
+  if (!trigger) {
+    card.style.left = `${Math.max(8, (vw - popW) / 2)}px`;
+    card.style.top = "48px";
+    card.style.transformOrigin = "top center";
+    return;
+  }
+
+  const r = trigger.getBoundingClientRect();
+  let left;
+  let top;
+  let origin;
+
+  if (state.studioMode && r.right + 8 + popW <= vw - 8) {
+    left = r.right + 8;
+    top = Math.max(10, Math.min(r.top - 8, vh - maxH - 10));
+    origin = "top left";
+  } else {
+    left = Math.max(10, Math.min(r.left, vw - popW - 10));
+    if (r.bottom + 6 + Math.min(maxH, 240) <= vh - 8) {
+      top = r.bottom + 6;
+      origin = "top left";
+    } else {
+      top = Math.max(8, vh - maxH - 8);
+      origin = "bottom left";
+    }
+  }
+
+  card.style.left = `${Math.round(left)}px`;
+  card.style.top = `${Math.round(top)}px`;
+  card.style.transformOrigin = origin;
+}
+
+function openModelModal(open, anchorEl) {
   const next = !!open;
   if (next && state.guideOpen) {
     openGuide(false);
   }
   state.modelModalOpen = next;
-  if (el.modelModal) {
-    el.modelModal.classList.toggle("hidden", !next);
+  if (!el.modelModal) return;
+
+  if (next) {
+    renderModelModalList();
+    el.modelModal.classList.remove("hidden");
+    positionModelPopover(anchorEl);
+    if (el.modelPopoverCard) {
+      el.modelPopoverCard.classList.remove("is-open");
+      void el.modelPopoverCard.offsetWidth;
+      el.modelPopoverCard.classList.add("is-open");
+    }
+  } else {
+    if (el.modelPopoverCard) el.modelPopoverCard.classList.remove("is-open");
+    el.modelModal.classList.add("hidden");
   }
-  if (next) renderModelModalList();
   syncOverlayInteractive();
 }
 
