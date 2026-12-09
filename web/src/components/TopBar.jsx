@@ -61,7 +61,7 @@ export default function TopBar() {
                 window.scrollTo({ top: 0, behavior: 'smooth' })
               }}
             >
-              <span className="brand-word">boomboompaste</span>
+              <span className="brand-word">sizzie</span>
             </a>
 
             <nav className="topbar-nav" aria-label="Primary">
@@ -102,7 +102,7 @@ export default function TopBar() {
                 jumpTo('#showreel')
               }}
             >
-              get boomboompaste
+              get sizzie
             </a>
 
             <button

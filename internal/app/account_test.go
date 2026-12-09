@@ -56,7 +56,7 @@ func TestEmailAuthLifecycle(t *testing.T) {
 func TestLicenseSignOutAndDelete(t *testing.T) {
 	a := newTestAccountApp(t)
 
-	acc, err := a.ActivateLicense("BBP-9921-ABCD-7732")
+	acc, err := a.ActivateLicense("SIZ-9921-ABCD-7732")
 	if err != nil {
 		t.Fatalf("ActivateLicense failed: %v", err)
 	}

@@ -1,6 +1,6 @@
 set shell := ["bash", "-uc"]
 
-# BoomBoomPaste (Drop. Fix. Paste) task runner
+# Sizzie (Drop. Fix. Paste) task runner
 
 default:
     @just --list
@@ -25,9 +25,9 @@ doctor:
     [ -f assets/models/upscayl-lite-4x.bin ] && ok "upscayl-lite-4x model present" || no "upscayl-lite-4x model missing"
     echo "Build:"
     if [ "$(uname -s)" = "Darwin" ]; then
-        [ -d dist/BoomBoomPaste.app ] && ok "dist/BoomBoomPaste.app built" || echo "  info  Not built yet (run: just build)"
+        [ -d dist/Sizzie.app ] && ok "dist/Sizzie.app built" || echo "  info  Not built yet (run: just build)"
     else
-        [ -f dist/BoomBoomPaste.exe ] && ok "dist/BoomBoomPaste.exe built" || echo "  info  Not built yet (run: just build)"
+        [ -f dist/Sizzie.exe ] && ok "dist/Sizzie.exe built" || echo "  info  Not built yet (run: just build)"
     fi
 
 # Run unit and platform tests
@@ -48,7 +48,7 @@ win-test:
     "$wsl_tmp/bbp_pipe_test.exe" -test.v
     "$wsl_tmp/bbp_upscayl_test.exe" -test.v
 
-# Build native BoomBoomPaste app for the current OS (macOS .app or Windows .exe)
+# Build native Sizzie app for the current OS (macOS .app or Windows .exe)
 build:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -58,14 +58,14 @@ build:
         just win-build
     fi
 
-# Build native macOS BoomBoomPaste.app bundle
+# Build native macOS Sizzie.app bundle
 mac-build:
     #!/usr/bin/env bash
     set -euo pipefail
-    app_dir="dist/BoomBoomPaste.app"
+    app_dir="dist/Sizzie.app"
     rm -rf "$app_dir"
     mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
-    go build -trimpath -ldflags="-s -w" -o "$app_dir/Contents/MacOS/BoomBoomPaste" ./cmd/boomboompaste
+    go build -trimpath -ldflags="-s -w" -o "$app_dir/Contents/MacOS/Sizzie" ./cmd/boomboompaste
     cp assets/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
     cat > "$app_dir/Contents/Info.plist" <<'PLIST'
     <?xml version="1.0" encoding="UTF-8"?>
@@ -75,17 +75,17 @@ mac-build:
         <key>CFBundleDevelopmentRegion</key>
         <string>en</string>
         <key>CFBundleDisplayName</key>
-        <string>BoomBoomPaste</string>
+        <string>Sizzie</string>
         <key>CFBundleExecutable</key>
-        <string>BoomBoomPaste</string>
+        <string>Sizzie</string>
         <key>CFBundleIconFile</key>
         <string>AppIcon</string>
         <key>CFBundleIdentifier</key>
-        <string>com.boomboompaste.app</string>
+        <string>com.sizzie.app</string>
         <key>CFBundleInfoDictionaryVersion</key>
         <string>6.0</string>
         <key>CFBundleName</key>
-        <string>BoomBoomPaste</string>
+        <string>Sizzie</string>
         <key>CFBundlePackageType</key>
         <string>APPL</string>
         <key>CFBundleShortVersionString</key>
@@ -105,15 +105,15 @@ mac-build:
     </plist>
     PLIST
     codesign --force --deep --sign - "$app_dir"
-    ls -lh "$app_dir/Contents/MacOS/BoomBoomPaste"
+    ls -lh "$app_dir/Contents/MacOS/Sizzie"
 
-# Build native Windows 11 BoomBoomPaste.exe
+# Build native Windows 11 Sizzie.exe
 win-build:
     mkdir -p dist
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-H windowsgui -s -w" -o dist/BoomBoomPaste.exe ./cmd/boomboompaste
-    ls -lh dist/BoomBoomPaste.exe
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-H windowsgui -s -w" -o dist/Sizzie.exe ./cmd/boomboompaste
+    ls -lh dist/Sizzie.exe
 
-# Install BoomBoomPaste onto the system
+# Install Sizzie onto the system
 install: build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -123,30 +123,30 @@ install: build
             target_dir="$HOME/Applications"
             mkdir -p "$target_dir"
         fi
-        rm -rf "$target_dir/BoomBoomPaste.app"
-        cp -R "dist/BoomBoomPaste.app" "$target_dir/BoomBoomPaste.app"
-        echo "Installed: $target_dir/BoomBoomPaste.app"
+        rm -rf "$target_dir/Sizzie.app"
+        cp -R "dist/Sizzie.app" "$target_dir/Sizzie.app"
+        echo "Installed: $target_dir/Sizzie.app"
     else
         win_local=$(cmd.exe /c "echo %LOCALAPPDATA%" 2>/dev/null | tr -d '\r' | tail -n 1)
-        wsl_dir="$(wslpath -u "$win_local")/BoomBoomPaste"
+        wsl_dir="$(wslpath -u "$win_local")/Sizzie"
         mkdir -p "$wsl_dir"
-        cp dist/BoomBoomPaste.exe "$wsl_dir/BoomBoomPaste.exe"
-        echo "Installed: $wsl_dir/BoomBoomPaste.exe"
+        cp dist/Sizzie.exe "$wsl_dir/Sizzie.exe"
+        echo "Installed: $wsl_dir/Sizzie.exe"
     fi
 
-# Install and launch BoomBoomPaste
+# Install and launch Sizzie
 run: install
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$(uname -s)" = "Darwin" ]; then
-        if [ -d "/Applications/BoomBoomPaste.app" ]; then
-            open -a "/Applications/BoomBoomPaste.app"
+        if [ -d "/Applications/Sizzie.app" ]; then
+            open -a "/Applications/Sizzie.app"
         else
-            open -a "$HOME/Applications/BoomBoomPaste.app"
+            open -a "$HOME/Applications/Sizzie.app"
         fi
     else
         win_local=$(cmd.exe /c "echo %LOCALAPPDATA%" 2>/dev/null | tr -d '\r' | tail -n 1)
-        powershell.exe -NoProfile -Command "Start-Process '$win_local\\BoomBoomPaste\\BoomBoomPaste.exe'" >/dev/null 2>&1
+        powershell.exe -NoProfile -Command "Start-Process '$win_local\\Sizzie\\Sizzie.exe'" >/dev/null 2>&1
     fi
 
 # Install web UI dependencies with pnpm

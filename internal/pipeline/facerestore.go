@@ -36,12 +36,12 @@ type FaceRestoreStatus struct {
 
 func faceRuntimeBaseDir() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		return filepath.Join(local, "BoomBoomPaste", "runtime")
+		return filepath.Join(local, "Sizzie", "runtime")
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		return filepath.Join(cfgDir, "BoomBoomPaste", "runtime")
+		return filepath.Join(cfgDir, "Sizzie", "runtime")
 	}
-	return filepath.Join(os.TempDir(), "BoomBoomPaste", "runtime")
+	return filepath.Join(os.TempDir(), "Sizzie", "runtime")
 }
 
 func codeformerModelPath() string {
@@ -65,7 +65,7 @@ func GetFaceRestoreStatus() FaceRestoreStatus {
 }
 
 // EnsureFaceRestoreReady makes sure CodeFormer + ONNX Runtime are available locally,
-// downloading them into BoomBoomPaste's runtime directory on demand if missing.
+// downloading them into Sizzie's runtime directory on demand if missing.
 func EnsureFaceRestoreReady(ctx context.Context, onProgress func(pct float64)) error {
 	return ensureFaceRestoreReadyPlatform(ctx, onProgress)
 }
