@@ -290,6 +290,10 @@
           </div>
 
           <div class="studio-topbar-right">
+            <button type="button" class="glossy-pill-btn studio-upgrade-pill" id="btnTopUpgrade" title="Upgrade to Pro or manage billing">Upgrade</button>
+            <button type="button" class="icon-btn glass-btn" id="btnTopSettings" title="Account &amp; Settings" aria-label="Settings">
+              <span class="material-symbols-rounded">settings</span>
+            </button>
             <button type="button" class="icon-btn guide-shine-btn" id="btnGuideStudio" title="Explain every option &amp; AI model constraints" aria-label="Explain options">
               <span class="material-symbols-rounded">help</span>
             </button>
@@ -306,53 +310,111 @@
           </div>
         </header>
 
-        <div class="studio-columns">
+        <div class="studio-columns" id="studioColumns">
           <aside class="studio-sidebar" id="studioDragSidebar">
-            <div class="sidebar-section">
-              <div class="sidebar-label">WORKSPACE</div>
-              <button type="button" class="nav-pill active" id="navSingle" data-tool="single">
-                <span class="nav-badge badge-blue"><span class="material-symbols-rounded">crop</span></span>
-                <span>Fix &amp; Crop</span>
-              </button>
-              <button type="button" class="nav-pill" id="navStitch" data-tool="stitch">
-                <span class="nav-badge badge-indigo"><span class="material-symbols-rounded">view_agenda</span></span>
-                <span>A4 ID Stitch</span>
-              </button>
-            </div>
+            <div class="sidebar-layer sidebar-workspace" id="sidebarWorkspace">
+              <div class="sidebar-section">
+                <div class="sidebar-label">WORKSPACE</div>
+                <button type="button" class="nav-pill active" id="navSingle" data-tool="single">
+                  <span class="nav-badge badge-blue"><span class="material-symbols-rounded">crop</span></span>
+                  <span>Fix &amp; Crop</span>
+                </button>
+                <button type="button" class="nav-pill" id="navStitch" data-tool="stitch">
+                  <span class="nav-badge badge-indigo"><span class="material-symbols-rounded">view_agenda</span></span>
+                  <span>A4 ID Stitch</span>
+                </button>
+              </div>
 
-            <div class="sidebar-section">
-              <div class="sidebar-label">AI ENGINE</div>
-              <button type="button" class="sidebar-model-card" id="btnModelStudio" title="Choose AI upscaling model &amp; constraints">
-                <div class="sidebar-model-top">
-                  <span class="sidebar-model-name" id="modelLabelStudio">UltraSharp 4x</span>
-                  <span class="sidebar-model-badge" id="modelBadgeStudio">Best Crisp</span>
+              <div class="sidebar-section">
+                <div class="sidebar-label">AI ENGINE</div>
+                <button type="button" class="sidebar-model-card glass-surface" id="btnModelStudio" title="Choose AI upscaling model &amp; constraints">
+                  <div class="sidebar-model-top">
+                    <span class="sidebar-model-name" id="modelLabelStudio">UltraSharp 4x</span>
+                    <span class="sidebar-model-badge" id="modelBadgeStudio">Best Crisp</span>
+                  </div>
+                  <span class="sidebar-model-meta" id="modelMetaStudio">~0.9s / crop · 7 models</span>
+                </button>
+                <div class="sidebar-tta-row" id="studioTTARow">
+                  <span class="sidebar-tta-label" title="8× Test-Time Augmentation: averages 8 GPU passes (5–8× slower)">TTA 8×</span>
+                  <div class="seg-group" data-group="ttaMode">
+                    <button type="button" class="seg-btn active" data-val="off">1×</button>
+                    <button type="button" class="seg-btn" data-val="on">8×</button>
+                  </div>
                 </div>
-                <span class="sidebar-model-meta" id="modelMetaStudio">~0.9s / crop · 7 models</span>
-              </button>
-              <div class="sidebar-tta-row" id="studioTTARow">
-                <span class="sidebar-tta-label" title="8× Test-Time Augmentation: averages 8 GPU passes (5–8× slower)">TTA 8×</span>
-                <div class="seg-group" data-group="ttaMode">
-                  <button type="button" class="seg-btn active" data-val="off">1×</button>
-                  <button type="button" class="seg-btn" data-val="on">8×</button>
+                <div class="sidebar-tta-row" id="studioFaceRow">
+                  <span class="sidebar-tta-label" title="CodeFormer face unblur (Off keeps photo 100% as-is)">Face AI</span>
+                  <div class="seg-group" data-group="faceRestore">
+                    <button type="button" class="seg-btn active" data-val="off" title="Keep photo as-is without altering faces">Off</button>
+                    <button type="button" class="seg-btn" data-val="auto" title="Auto-unblur blurry or small faces (CodeFormer)">Auto</button>
+                    <button type="button" class="seg-btn" data-val="on" title="Always restore detected faces">On</button>
+                  </div>
                 </div>
               </div>
-              <div class="sidebar-tta-row" id="studioFaceRow">
-                <span class="sidebar-tta-label" title="CodeFormer face unblur (Off keeps photo 100% as-is)">Face AI</span>
-                <div class="seg-group" data-group="faceRestore">
-                  <button type="button" class="seg-btn active" data-val="off" title="Keep photo as-is without altering faces">Off</button>
-                  <button type="button" class="seg-btn" data-val="auto" title="Auto-unblur blurry or small faces (CodeFormer)">Auto</button>
-                  <button type="button" class="seg-btn" data-val="on" title="Always restore detected faces">On</button>
+
+              <div class="sidebar-section sidebar-presets">
+                <div class="sidebar-label">PRESETS</div>
+                <div class="sidebar-preset-list" id="studioPresetList"></div>
+              </div>
+
+              <div class="sidebar-bottom">
+                <div class="sidebar-account-dock glass-surface" id="sidebarAccountDock">
+                  <button type="button" class="sidebar-account-btn" id="btnSidebarAccount" title="Account &amp; Plan">
+                    <span class="account-avatar" id="sidebarAvatar">
+                      <span class="material-symbols-rounded" id="sidebarAvatarIcon">person</span>
+                      <span class="account-avatar-text hidden" id="sidebarAvatarText">BB</span>
+                      <i class="account-dot" id="sidebarAccountDot"></i>
+                    </span>
+                    <span class="account-meta">
+                      <span class="account-name" id="sidebarAccountName">Local Free</span>
+                      <span class="account-sub" id="sidebarAccountSub">Sign in or upgrade</span>
+                    </span>
+                  </button>
+                  <button type="button" class="icon-btn glass-btn sidebar-gear-btn" id="btnSidebarSettings" title="Settings &amp; Billing" aria-label="Settings">
+                    <span class="material-symbols-rounded">settings</span>
+                  </button>
                 </div>
               </div>
             </div>
 
-            <div class="sidebar-section sidebar-presets">
-              <div class="sidebar-label">PRESETS</div>
-              <div class="sidebar-preset-list" id="studioPresetList"></div>
-            </div>
+            <!-- Fluid Settings Sidebar Layer -->
+            <div class="sidebar-layer sidebar-settings" id="sidebarSettings" aria-hidden="true">
+              <div class="settings-sidebar-top">
+                <button type="button" class="settings-back-btn glass-pill" id="btnSettingsBack">
+                  <span class="material-symbols-rounded">arrow_back</span>
+                  <span>Back</span>
+                </button>
+              </div>
 
-            <div class="sidebar-bottom">
-              <span class="sidebar-version">BoomBoomPaste 1.0</span>
+              <div class="sidebar-section">
+                <button type="button" class="nav-pill active" id="navSettingsAccount" data-settings-tab="account">
+                  <span class="nav-badge badge-blue"><span class="material-symbols-rounded">person</span></span>
+                  <span>Account</span>
+                </button>
+                <button type="button" class="nav-pill" id="navSettingsBilling" data-settings-tab="billing">
+                  <span class="nav-badge badge-pink"><span class="material-symbols-rounded">credit_card</span></span>
+                  <span>Billing</span>
+                </button>
+                <button type="button" class="nav-pill" id="navSettingsGeneral" data-settings-tab="general">
+                  <span class="nav-badge badge-amber"><span class="material-symbols-rounded">tune</span></span>
+                  <span>General</span>
+                </button>
+              </div>
+
+              <div class="sidebar-section">
+                <div class="sidebar-label">BOOMBOOMPASTE</div>
+                <button type="button" class="nav-pill" id="navSettingsShortcuts" data-settings-tab="shortcuts">
+                  <span class="nav-badge badge-indigo"><span class="material-symbols-rounded">keyboard</span></span>
+                  <span>Shortcuts</span>
+                </button>
+                <button type="button" class="nav-pill" id="navSettingsModels" data-settings-tab="models">
+                  <span class="nav-badge badge-emerald"><span class="material-symbols-rounded">auto_awesome</span></span>
+                  <span>AI &amp; Models</span>
+                </button>
+              </div>
+
+              <div class="sidebar-bottom sidebar-settings-footer">
+                <span class="sidebar-version">BoomBoomPaste 1.0</span>
+              </div>
             </div>
           </aside>
 
@@ -656,11 +718,350 @@
                 </div>
               </footer>
             </section>
+
+            <!-- Fluid HeyClicky-Style Settings, Account & Billing Workspace -->
+            <section class="studio-pane settings-pane hidden" id="paneSettings">
+              <div class="settings-scroll">
+                <!-- Account Tab -->
+                <div class="settings-subpane" id="settingsTabAccount">
+                  <header class="settings-pane-head">
+                    <span class="studio-pane-badge badge-blue">
+                      <span class="material-symbols-rounded">person</span>
+                    </span>
+                    <div>
+                      <h2 class="settings-title">Account</h2>
+                      <p class="settings-subtitle">Your plan, sign-in, and local session.</p>
+                    </div>
+                  </header>
+
+                  <div class="settings-group-label">Plan</div>
+                  <div class="settings-card glass-card">
+                    <div class="settings-plan-banner">
+                      <div class="settings-plan-top">
+                        <strong class="settings-card-heading" id="accPlanTitle">BoomBoomPaste Free</strong>
+                        <span class="status-chip free" id="accPlanBadge">FREE</span>
+                      </div>
+                      <p class="settings-muted-copy" id="accPlanDesc">Sign in with email or upgrade to Pro Lifetime for 4× GPU Upscayl, Batch Queue &amp; A4 Stitch.</p>
+                      <div class="settings-cta-row">
+                        <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnAccPrimaryCta">Sign in</button>
+                        <button type="button" class="glass-pill settings-lg-pill" id="btnAccSecondaryCta">Upgrade · $15</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="settings-group-label">Account</div>
+                  <div class="settings-card glass-card settings-card-grouped">
+                    <button type="button" class="settings-row settings-row-btn" id="btnAccAuthAction">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title" id="accAuthTitle">Sign in with email</span>
+                        <span class="settings-row-sub" id="accAuthSub">Passwordless 6-digit verification code</span>
+                      </div>
+                      <span class="material-symbols-rounded settings-row-chevron">chevron_right</span>
+                    </button>
+
+                    <div class="settings-row settings-row-col" id="rowAccDelete">
+                      <button type="button" class="settings-row-btn-inner" id="btnAccDelete">
+                        <div class="settings-row-text">
+                          <span class="settings-row-title danger">Delete account</span>
+                          <span class="settings-row-sub">Permanently erase your account, license, and all local data.</span>
+                        </div>
+                      </button>
+                      <div class="settings-inline-confirm glass-popover hidden" id="accDeleteConfirm">
+                        <span>Erase saved session, license, and temp outputs?</span>
+                        <div class="settings-confirm-actions">
+                          <button type="button" class="glass-pill" id="btnAccDeleteCancel">Cancel</button>
+                          <button type="button" class="danger-glass-pill" id="btnAccDeleteConfirm">Delete</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button type="button" class="settings-row settings-row-btn" id="btnAccQuit">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title danger">Quit BoomBoomPaste</span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Billing Tab -->
+                <div class="settings-subpane hidden" id="settingsTabBilling">
+                  <header class="settings-pane-head">
+                    <span class="studio-pane-badge badge-pink">
+                      <span class="material-symbols-rounded">credit_card</span>
+                    </span>
+                    <div>
+                      <h2 class="settings-title">Billing</h2>
+                      <p class="settings-subtitle">Your plan, payment method, and invoices.</p>
+                    </div>
+                  </header>
+
+                  <div class="settings-group-label">Plan</div>
+                  <div class="settings-card glass-card">
+                    <div class="settings-billing-summary">
+                      <div class="settings-plan-info">
+                        <div class="settings-plan-top">
+                          <strong class="settings-card-heading" id="billPlanName">Free Plan</strong>
+                          <span class="status-chip free" id="billPlanBadge">FREE</span>
+                        </div>
+                        <p class="settings-muted-copy" id="billPlanSub">Single-image Drop, Fix &amp; Paste runs locally forever.</p>
+                      </div>
+                      <div class="settings-price-col">
+                        <strong class="settings-price-val" id="billPlanPrice">$0</strong>
+                        <span class="settings-price-unit" id="billPlanCycle">/forever</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="settings-card glass-card">
+                    <div class="settings-billing-action-row">
+                      <div>
+                        <strong class="settings-row-title" id="billActionTitle">Unlock Pro Lifetime · $15 (or ₹499)</strong>
+                        <p class="settings-row-sub" id="billActionSub">One-time purchase · 3 devices · UPI, Card, Apple Pay &amp; PayPal.</p>
+                      </div>
+                      <div class="settings-cta-row">
+                        <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnBillCheckout">Upgrade now</button>
+                        <button type="button" class="glass-pill settings-lg-pill" id="btnBillToggleKey">Enter key</button>
+                      </div>
+                    </div>
+                    <div class="settings-key-drawer hidden" id="billKeyDrawer">
+                      <div class="settings-key-input-row">
+                        <input
+                          type="text"
+                          id="billKeyInput"
+                          class="settings-input"
+                          placeholder="BBP-XXXX-XXXX-XXXX"
+                          autocomplete="off"
+                          spellcheck="false"
+                        />
+                        <button type="button" class="glossy-pill-btn settings-lg-pill" id="btnBillActivateKey">Activate</button>
+                      </div>
+                      <span class="settings-key-feedback hidden" id="billKeyFeedback"></span>
+                    </div>
+                  </div>
+
+                  <div class="settings-group-label">Payment</div>
+                  <div class="settings-card glass-card settings-card-grouped">
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title" id="billMethodTitle">No payment method linked</span>
+                        <span class="settings-row-sub" id="billMethodSub">Supports global cards, Apple Pay, PayPal &amp; Indian UPI</span>
+                      </div>
+                      <button type="button" class="glass-pill" id="btnBillUpdateMethod">Update</button>
+                    </div>
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title" id="billEmailTitle">Not signed in</span>
+                        <span class="settings-row-sub" id="billDeviceSub">Device: This computer</span>
+                      </div>
+                      <button type="button" class="glass-pill" id="btnBillEditAccount">Sign in</button>
+                    </div>
+                  </div>
+                  <p class="settings-footnote">Opens a secure Dodo Payments page in your browser. BoomBoomPaste never sees your card.</p>
+
+                  <div class="settings-group-label">Invoices</div>
+                  <div class="settings-card glass-card settings-card-grouped" id="billInvoicesList">
+                    <div class="settings-row">
+                      <span class="settings-row-sub">No invoices yet — running on Free tier.</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- General Tab -->
+                <div class="settings-subpane hidden" id="settingsTabGeneral">
+                  <header class="settings-pane-head">
+                    <span class="studio-pane-badge badge-amber">
+                      <span class="material-symbols-rounded">tune</span>
+                    </span>
+                    <div>
+                      <h2 class="settings-title">General</h2>
+                      <p class="settings-subtitle">Default portal rules, sound, and local output.</p>
+                    </div>
+                  </header>
+
+                  <div class="settings-group-label">Preferences</div>
+                  <div class="settings-card glass-card settings-card-grouped">
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">Droplet sound effects</span>
+                        <span class="settings-row-sub">Play subtle chimes when fixing or copying</span>
+                      </div>
+                      <div class="seg-group" data-group="soundEnabled">
+                        <button type="button" class="seg-btn active" data-val="on">On</button>
+                        <button type="button" class="seg-btn" data-val="off">Mute</button>
+                      </div>
+                    </div>
+
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">Auto-copy output to clipboard</span>
+                        <span class="settings-row-sub">Ready for instant paste after processing</span>
+                      </div>
+                      <div class="seg-group" id="prefAutoCopyGroup">
+                        <button type="button" class="seg-btn active" data-autocopy="on">On</button>
+                        <button type="button" class="seg-btn" data-autocopy="off">Off</button>
+                      </div>
+                    </div>
+
+                    <div class="settings-row settings-row-col">
+                      <div class="settings-row-split">
+                        <div class="settings-row-text">
+                          <span class="settings-row-title">Default rule</span>
+                          <span class="settings-row-sub">Preloaded into the rule bar on launch</span>
+                        </div>
+                        <button type="button" class="glass-pill" id="btnSavePrefs">Save</button>
+                      </div>
+                      <input type="text" class="settings-input" id="prefDefaultRule" value="200x230 20-50kb jpg" spellcheck="false" />
+                      <span class="settings-key-feedback hidden" id="prefSaveStatus"></span>
+                    </div>
+
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">Output directory</span>
+                        <span class="settings-row-sub settings-mono-sub" id="prefOutputDir">~/Library/Application Support/BoomBoomPaste/out</span>
+                      </div>
+                      <button type="button" class="glass-pill" id="btnOpenOutputDir">Open folder</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Shortcuts Tab -->
+                <div class="settings-subpane hidden" id="settingsTabShortcuts">
+                  <header class="settings-pane-head">
+                    <span class="studio-pane-badge badge-indigo">
+                      <span class="material-symbols-rounded">keyboard</span>
+                    </span>
+                    <div>
+                      <h2 class="settings-title">Shortcuts</h2>
+                      <p class="settings-subtitle">Keyboard triggers for instant drop, fix, and paste.</p>
+                    </div>
+                  </header>
+
+                  <div class="settings-group-label">Global &amp; Studio</div>
+                  <div class="settings-card glass-card settings-card-grouped">
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">Paste image from clipboard</span>
+                        <span class="settings-row-sub">Loads copied image or file straight into pipeline</span>
+                      </div>
+                      <kbd class="glass-kbd" id="shortcutPasteKbd">⌘V</kbd>
+                    </div>
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">Run current rule</span>
+                        <span class="settings-row-sub">Processes image and copies verified file</span>
+                      </div>
+                      <kbd class="glass-kbd">Enter</kbd>
+                    </div>
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">Cycle batch Ferris queue</span>
+                        <span class="settings-row-sub">Step between queued or completed batch items</span>
+                      </div>
+                      <kbd class="glass-kbd">← / →</kbd>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- AI & Models Tab -->
+                <div class="settings-subpane hidden" id="settingsTabModels">
+                  <header class="settings-pane-head">
+                    <span class="studio-pane-badge badge-emerald">
+                      <span class="material-symbols-rounded">auto_awesome</span>
+                    </span>
+                    <div>
+                      <h2 class="settings-title">AI &amp; Models</h2>
+                      <p class="settings-subtitle">100% local GPU engines installed on this machine.</p>
+                    </div>
+                  </header>
+
+                  <div class="settings-group-label">Face Restoration</div>
+                  <div class="settings-card glass-card">
+                    <div class="settings-row">
+                      <div class="settings-row-text">
+                        <span class="settings-row-title">CodeFormer Face AI</span>
+                        <span class="settings-row-sub" id="settingsFaceStatusSub">Checking local ONNX runtime...</span>
+                      </div>
+                      <span class="status-chip free" id="settingsFaceChip">LOCAL</span>
+                    </div>
+                  </div>
+
+                  <div class="settings-group-label">Upscayl NCNN Models</div>
+                  <div class="settings-card glass-card settings-card-grouped" id="settingsModelsList"></div>
+                </div>
+              </div>
+            </section>
           </main>
         </div>
       </div>
     </div>
     <div class="bbp-hover-cue hidden" id="bbpHoverCue" role="tooltip" aria-hidden="true"></div>
+  </div>
+
+  <!-- Minimal macOS-Style Glass Sign-In & Verification Sheet -->
+  <div class="auth-modal-backdrop hidden" id="authModal">
+    <div class="auth-glass-card" role="dialog" aria-modal="true" aria-labelledby="authStepTitle">
+      <button type="button" class="icon-btn glass-btn auth-close-btn" id="btnCloseAuthModal" aria-label="Close sign in">
+        <span class="material-symbols-rounded">close</span>
+      </button>
+
+      <!-- Step 1: Email Entry (Keyfob Icon) -->
+      <form class="auth-step" id="authStepEmail" novalidate>
+        <div class="auth-hero-glyph" aria-hidden="true">
+          <span class="material-symbols-rounded">key</span>
+        </div>
+        <h2 class="auth-heading" id="authStepTitle">Sign in with your email address</h2>
+        <input
+          type="email"
+          id="authEmailInput"
+          class="auth-input"
+          placeholder="you@gmail.com"
+          autocomplete="email"
+          spellcheck="false"
+        />
+        <p class="auth-caption">You&apos;ll receive a code to sign in</p>
+        <p class="auth-error hidden" id="authEmailErr"></p>
+        <button type="submit" class="glossy-pill-btn auth-continue-btn" id="btnAuthContinue">Continue</button>
+        <button type="button" class="auth-text-link" id="btnAuthUseKey">Already bought? Activate license key</button>
+      </form>
+
+      <!-- Step 2: Liquid Glass Loading State -->
+      <div class="auth-step auth-loading-step hidden" id="authStepLoading">
+        <div class="auth-loader-orb" aria-hidden="true">
+          <span class="auth-loader-ring"></span>
+          <span class="material-symbols-rounded">key</span>
+        </div>
+        <p class="auth-loading-title" id="authLoadingText">Sending verification code…</p>
+        <div class="thinking-dots auth-dots" aria-hidden="true">
+          <i></i><i></i><i></i>
+        </div>
+      </div>
+
+      <!-- Step 3: 6-Digit Email Code Verification (Inbox Tray Icon) -->
+      <form class="auth-step hidden" id="authStepCode" novalidate>
+        <div class="auth-hero-glyph" aria-hidden="true">
+          <span class="material-symbols-rounded">move_to_inbox</span>
+        </div>
+        <h2 class="auth-heading">Check your email and enter the code</h2>
+        <p class="auth-caption" id="authCodeSentTo">Code sent to you@gmail.com</p>
+        <input
+          type="text"
+          id="authCodeInput"
+          class="auth-input auth-code-input"
+          placeholder="123 456"
+          maxlength="7"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+        />
+        <span class="auth-demo-pill hidden" id="authDemoHint"></span>
+        <p class="auth-error hidden" id="authCodeErr"></p>
+        <div class="auth-code-footer">
+          <button type="button" class="auth-link-blue" id="btnAuthResend">Request a new code</button>
+          <button type="submit" class="glossy-pill-btn auth-submit-circle" id="btnAuthVerify" aria-label="Verify code">
+            <span class="material-symbols-rounded">play_arrow</span>
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Rich 7-Model Picker Modal -->

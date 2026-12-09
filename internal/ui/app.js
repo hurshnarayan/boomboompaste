@@ -70,6 +70,14 @@ const state = {
     ruleText: "1240x1754 <=300kb jpg",
     hasResult: false,
   },
+
+  // Settings, Account, Billing & Auth state
+  lastWorkspaceTool: "single",
+  settingsTab: "account",
+  account: null,
+  appSettings: null,
+  faceRestoreStatus: null,
+  authEmailPending: "",
 };
 
 const el = {
@@ -187,6 +195,91 @@ const el = {
   studioPresetList: document.getElementById("studioPresetList"),
   paneSingle: document.getElementById("paneSingle"),
   paneStitch: document.getElementById("paneStitch"),
+  paneSettings: document.getElementById("paneSettings"),
+  studioColumns: document.getElementById("studioColumns"),
+  sidebarSettings: document.getElementById("sidebarSettings"),
+  btnTopUpgrade: document.getElementById("btnTopUpgrade"),
+  btnTopSettings: document.getElementById("btnTopSettings"),
+  btnSidebarAccount: document.getElementById("btnSidebarAccount"),
+  btnSidebarSettings: document.getElementById("btnSidebarSettings"),
+  sidebarAvatarIcon: document.getElementById("sidebarAvatarIcon"),
+  sidebarAvatarText: document.getElementById("sidebarAvatarText"),
+  sidebarAccountDot: document.getElementById("sidebarAccountDot"),
+  sidebarAccountName: document.getElementById("sidebarAccountName"),
+  sidebarAccountSub: document.getElementById("sidebarAccountSub"),
+  btnSettingsBack: document.getElementById("btnSettingsBack"),
+
+  // Settings tabs & panes
+  settingsTabs: {
+    account: document.getElementById("settingsTabAccount"),
+    billing: document.getElementById("settingsTabBilling"),
+    general: document.getElementById("settingsTabGeneral"),
+    shortcuts: document.getElementById("settingsTabShortcuts"),
+    models: document.getElementById("settingsTabModels"),
+  },
+  accPlanTitle: document.getElementById("accPlanTitle"),
+  accPlanBadge: document.getElementById("accPlanBadge"),
+  accPlanDesc: document.getElementById("accPlanDesc"),
+  btnAccPrimaryCta: document.getElementById("btnAccPrimaryCta"),
+  btnAccSecondaryCta: document.getElementById("btnAccSecondaryCta"),
+  btnAccAuthAction: document.getElementById("btnAccAuthAction"),
+  accAuthTitle: document.getElementById("accAuthTitle"),
+  accAuthSub: document.getElementById("accAuthSub"),
+  btnAccDelete: document.getElementById("btnAccDelete"),
+  accDeleteConfirm: document.getElementById("accDeleteConfirm"),
+  btnAccDeleteCancel: document.getElementById("btnAccDeleteCancel"),
+  btnAccDeleteConfirm: document.getElementById("btnAccDeleteConfirm"),
+  btnAccQuit: document.getElementById("btnAccQuit"),
+
+  billPlanName: document.getElementById("billPlanName"),
+  billPlanBadge: document.getElementById("billPlanBadge"),
+  billPlanSub: document.getElementById("billPlanSub"),
+  billPlanPrice: document.getElementById("billPlanPrice"),
+  billPlanCycle: document.getElementById("billPlanCycle"),
+  billActionTitle: document.getElementById("billActionTitle"),
+  billActionSub: document.getElementById("billActionSub"),
+  btnBillCheckout: document.getElementById("btnBillCheckout"),
+  btnBillToggleKey: document.getElementById("btnBillToggleKey"),
+  billKeyDrawer: document.getElementById("billKeyDrawer"),
+  billKeyInput: document.getElementById("billKeyInput"),
+  btnBillActivateKey: document.getElementById("btnBillActivateKey"),
+  billKeyFeedback: document.getElementById("billKeyFeedback"),
+  billMethodTitle: document.getElementById("billMethodTitle"),
+  billMethodSub: document.getElementById("billMethodSub"),
+  btnBillUpdateMethod: document.getElementById("btnBillUpdateMethod"),
+  billEmailTitle: document.getElementById("billEmailTitle"),
+  billDeviceSub: document.getElementById("billDeviceSub"),
+  btnBillEditAccount: document.getElementById("btnBillEditAccount"),
+  billInvoicesList: document.getElementById("billInvoicesList"),
+
+  prefAutoCopyGroup: document.getElementById("prefAutoCopyGroup"),
+  prefDefaultRule: document.getElementById("prefDefaultRule"),
+  btnSavePrefs: document.getElementById("btnSavePrefs"),
+  prefSaveStatus: document.getElementById("prefSaveStatus"),
+  prefOutputDir: document.getElementById("prefOutputDir"),
+  btnOpenOutputDir: document.getElementById("btnOpenOutputDir"),
+  shortcutPasteKbd: document.getElementById("shortcutPasteKbd"),
+  settingsFaceStatusSub: document.getElementById("settingsFaceStatusSub"),
+  settingsFaceChip: document.getElementById("settingsFaceChip"),
+  settingsModelsList: document.getElementById("settingsModelsList"),
+
+  // Auth modal
+  authModal: document.getElementById("authModal"),
+  btnCloseAuthModal: document.getElementById("btnCloseAuthModal"),
+  authStepEmail: document.getElementById("authStepEmail"),
+  authEmailInput: document.getElementById("authEmailInput"),
+  authEmailErr: document.getElementById("authEmailErr"),
+  btnAuthContinue: document.getElementById("btnAuthContinue"),
+  btnAuthUseKey: document.getElementById("btnAuthUseKey"),
+  authStepLoading: document.getElementById("authStepLoading"),
+  authLoadingText: document.getElementById("authLoadingText"),
+  authStepCode: document.getElementById("authStepCode"),
+  authCodeSentTo: document.getElementById("authCodeSentTo"),
+  authCodeInput: document.getElementById("authCodeInput"),
+  authDemoHint: document.getElementById("authDemoHint"),
+  authCodeErr: document.getElementById("authCodeErr"),
+  btnAuthResend: document.getElementById("btnAuthResend"),
+  btnAuthVerify: document.getElementById("btnAuthVerify"),
   studioActiveGrid: document.querySelector("#activeView .active-grid"),
   studioCanvas: document.querySelector("#paneSingle .studio-canvas"),
   studioSingleHeading: document.getElementById("studioSingleHeading"),
@@ -888,7 +981,7 @@ function currentCardWidth() {
 function syncArcZone(cardW) {
   if (!window.bbpSetArcZone) return;
   const n = (state.batch && state.batch.total) || 0;
-  if (!state.expanded || n <= 1 || state.studioTool === "stitch") {
+  if (!state.expanded || n <= 1 || state.studioTool === "stitch" || state.studioTool === "settings") {
     window.bbpSetArcZone(0, 0);
     return;
   }
@@ -921,17 +1014,38 @@ function updateInteractionLock() {
 }
 
 function setStudioTool(tool) {
-  state.studioTool = tool === "stitch" ? "stitch" : "single";
-  el.navSingle.classList.toggle("active", state.studioTool === "single");
-  el.navStitch.classList.toggle("active", state.studioTool === "stitch");
-  el.paneSingle.classList.toggle("hidden", state.studioTool !== "single");
-  el.paneStitch.classList.toggle("hidden", state.studioTool !== "stitch");
-  renderPresets();
+  const next = tool === "stitch" || tool === "settings" ? tool : "single";
+  if (next !== "settings") {
+    state.lastWorkspaceTool = next;
+  }
+  state.studioTool = next;
+  const isSettings = next === "settings";
+  if (el.studioColumns) {
+    el.studioColumns.classList.toggle("settings-mode", isSettings);
+  }
+  if (el.sidebarSettings) {
+    el.sidebarSettings.setAttribute("aria-hidden", isSettings ? "false" : "true");
+  }
+  el.navSingle.classList.toggle("active", next === "single");
+  el.navStitch.classList.toggle("active", next === "stitch");
+  el.paneSingle.classList.toggle("hidden", next !== "single");
+  el.paneStitch.classList.toggle("hidden", next !== "stitch");
+  if (el.paneSettings) {
+    el.paneSettings.classList.toggle("hidden", !isSettings);
+  }
+  if (el.btnTopSettings) {
+    el.btnTopSettings.classList.toggle("active", isSettings);
+  }
+  if (!isSettings) {
+    renderPresets();
+  }
   syncCardDimensions();
-  if (state.studioTool === "single") {
+  if (next === "single") {
     renderStudioSingle();
-  } else {
+  } else if (next === "stitch") {
     renderStitchPreview();
+  } else {
+    setSettingsTab(state.settingsTab || "account");
   }
   renderFerrisOrbit();
 }
@@ -2215,11 +2329,14 @@ function wireEvents() {
   el.btnStudioSound.addEventListener("click", () => {
     state.soundEnabled = state.soundEnabled === "off" ? "on" : "off";
     syncSoundButtons();
+    persistSettingsPatch({ soundEnabled: state.soundEnabled }).catch(() => {});
     if (state.soundEnabled === "on") soundCue("copy");
   });
 
   el.navSingle.addEventListener("click", () => setStudioTool("single"));
   el.navStitch.addEventListener("click", () => setStudioTool("stitch"));
+
+  wireSettingsAndAuthEvents();
 
   const pickBatch = async () => {
     await flushForSystemDialog(
@@ -2391,6 +2508,11 @@ function wireEvents() {
       return;
     }
     if (e.key === "Escape") {
+      if (el.authModal && !el.authModal.classList.contains("hidden")) {
+        e.preventDefault();
+        closeAuthModal();
+        return;
+      }
       if (state.modelModalOpen) {
         e.preventDefault();
         openModelModal(false);
@@ -2524,6 +2646,7 @@ function wireEvents() {
         });
         if (key === "soundEnabled") {
           syncSoundButtons();
+          persistSettingsPatch({ soundEnabled: val }).catch(() => {});
           if (val === "on") soundCue("copy");
         } else if (key === "ttaMode") {
           syncModelUI();
@@ -3175,17 +3298,610 @@ async function init() {
     }];
   }
   state.modelId = state.models[0].id;
+  state.account = boot.account || null;
+  state.appSettings = boot.settings || null;
+  state.faceRestoreStatus = boot.faceRestore || null;
+  if (state.appSettings && state.appSettings.soundEnabled) {
+    state.soundEnabled = state.appSettings.soundEnabled;
+  }
+  if (el.shortcutPasteKbd) {
+    el.shortcutPasteKbd.textContent = pasteKey;
+  }
   syncRuleInputs(boot.defaultRule || "200x230 20-50kb jpg");
   syncModelUI();
 
   renderPresets();
   syncSoundButtons();
+  renderAccountAndBilling();
   await validateRuleLive();
   await validateStitchRuleLive();
   wireEvents();
   connectBatchEvents();
   syncCardDimensions();
   syncPeekVisuals();
+}
+
+// ============================================================
+// Settings, Account, Billing & Minimal macOS Sign-In Sheet
+// ============================================================
+const CHECKOUT_PRO_URL = "https://boomboompaste.com/upgrade";
+
+function openSettings(tab = "account") {
+  state.settingsTab = tab;
+  if (!state.studioMode) {
+    setStudioMode(true, "settings");
+  } else {
+    setStudioTool("settings");
+  }
+  setSettingsTab(tab);
+  renderAccountAndBilling();
+}
+
+function setSettingsTab(tab) {
+  const valid = el.settingsTabs && el.settingsTabs[tab] ? tab : "account";
+  state.settingsTab = valid;
+  document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.settingsTab === valid);
+  });
+  Object.entries(el.settingsTabs || {}).forEach(([k, node]) => {
+    if (node) node.classList.toggle("hidden", k !== valid);
+  });
+  if (el.accDeleteConfirm) el.accDeleteConfirm.classList.add("hidden");
+}
+
+function initialsFromAccount(acc) {
+  if (!acc || !acc.signedIn) return "";
+  const base = (acc.displayName || acc.email || "BB").trim();
+  const parts = base.split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return base.slice(0, 2).toUpperCase();
+}
+
+function renderAccountAndBilling() {
+  const acc = state.account || {
+    signedIn: false,
+    email: "",
+    displayName: "Local User",
+    plan: "free",
+    planStatus: "free",
+    priceLabel: "$0",
+    billingCycle: "forever",
+    licenseKey: "",
+    deviceLabel: "This computer",
+    seatsUsed: 0,
+    seatsMax: 0,
+    paymentMethod: "",
+    invoices: [],
+  };
+  const cfg = state.appSettings || {
+    defaultRule: "200x230 20-50kb jpg",
+    soundEnabled: state.soundEnabled || "on",
+    autoCopy: true,
+    outputDir: "",
+  };
+  const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
+  const isAttention = acc.planStatus === "attention";
+
+  // Topbar Upgrade pill
+  if (el.btnTopUpgrade) {
+    el.btnTopUpgrade.classList.toggle("hidden", isPro);
+  }
+
+  // Bottom-left sidebar dock
+  const initials = initialsFromAccount(acc);
+  if (el.sidebarAvatarIcon && el.sidebarAvatarText) {
+    el.sidebarAvatarIcon.classList.toggle("hidden", Boolean(initials));
+    el.sidebarAvatarText.classList.toggle("hidden", !initials);
+    if (initials) el.sidebarAvatarText.textContent = initials;
+  }
+  if (el.sidebarAccountDot) {
+    el.sidebarAccountDot.classList.toggle("pro", isPro);
+    el.sidebarAccountDot.classList.toggle("signed-in", acc.signedIn && !isPro);
+  }
+  if (el.sidebarAccountName) {
+    el.sidebarAccountName.textContent = acc.signedIn
+      ? (acc.displayName || acc.email)
+      : (isPro ? "Pro Lifetime" : "Local Free");
+  }
+  if (el.sidebarAccountSub) {
+    el.sidebarAccountSub.textContent = isPro
+      ? (acc.plan === "studio" ? "Studio 5-Pack" : "Pro · Active")
+      : (acc.signedIn ? "Free plan" : "Sign in or upgrade");
+  }
+
+  // Account tab
+  if (el.accPlanTitle) {
+    el.accPlanTitle.textContent = acc.plan === "studio"
+      ? "Studio 5-Pack"
+      : isPro
+        ? "Pro Lifetime"
+        : acc.signedIn
+          ? "Free Plan"
+          : "BoomBoomPaste Free";
+  }
+  if (el.accPlanBadge) {
+    el.accPlanBadge.className = "status-chip " + (isAttention ? "attention" : isPro ? "active" : "free");
+    el.accPlanBadge.textContent = isAttention ? "ATTENTION" : isPro ? "PRO" : "FREE";
+  }
+  if (el.accPlanDesc) {
+    el.accPlanDesc.textContent = isPro
+      ? `${acc.licenseKey || "Licensed"} · ${acc.seatsUsed || 1} of ${acc.seatsMax || 3} devices active (${acc.deviceLabel || "This Mac/PC"}).`
+      : acc.signedIn
+        ? `Signed in as ${acc.email}. Upgrade once for 4× GPU Upscayl, Batch Queue & A4 Stitch.`
+        : "Sign in with email or upgrade to Pro Lifetime for 4× GPU Upscayl, Batch Queue & A4 Stitch.";
+  }
+  if (el.btnAccPrimaryCta) {
+    el.btnAccPrimaryCta.textContent = isPro
+      ? "Manage billing"
+      : acc.signedIn
+        ? "Upgrade · $15"
+        : "Sign in";
+  }
+  if (el.btnAccSecondaryCta) {
+    el.btnAccSecondaryCta.textContent = isPro ? "Open checkout" : "Enter key";
+  }
+  if (el.accAuthTitle) {
+    el.accAuthTitle.textContent = acc.signedIn ? "Log out" : "Sign in with email";
+  }
+  if (el.accAuthSub) {
+    el.accAuthSub.textContent = acc.signedIn
+      ? acc.email
+      : "Passwordless 6-digit verification code";
+  }
+
+  // Billing tab
+  if (el.billPlanName) {
+    el.billPlanName.textContent = acc.plan === "studio"
+      ? "Studio 5-Pack"
+      : isPro
+        ? "Pro Lifetime"
+        : "Free Plan";
+  }
+  if (el.billPlanBadge) {
+    el.billPlanBadge.className = "status-chip " + (isAttention ? "attention" : isPro ? "active" : "free");
+    el.billPlanBadge.textContent = isAttention ? "PAYMENT FAILED" : isPro ? "ACTIVE" : "FREE";
+  }
+  if (el.billPlanSub) {
+    el.billPlanSub.textContent = isPro
+      ? `One-time license · ${acc.seatsUsed || 1} of ${acc.seatsMax || 3} devices`
+      : "Single-image Drop, Fix & Paste runs locally forever.";
+  }
+  if (el.billPlanPrice) el.billPlanPrice.textContent = acc.priceLabel || "$0";
+  if (el.billPlanCycle) el.billPlanCycle.textContent = "/" + (acc.billingCycle || "forever");
+
+  if (el.billActionTitle) {
+    el.billActionTitle.textContent = isPro
+      ? `License active (${acc.licenseKey || "Pro"})`
+      : "Unlock Pro Lifetime · $15 (or ₹499)";
+  }
+  if (el.billActionSub) {
+    el.billActionSub.textContent = isPro
+      ? "Need more seats or want to switch keys? Manage anytime below."
+      : "One-time purchase · 3 devices · UPI, Card, Apple Pay & PayPal.";
+  }
+  if (el.btnBillCheckout) {
+    el.btnBillCheckout.textContent = isPro ? "Buy 5-Pack" : "Upgrade now";
+  }
+  if (el.btnBillToggleKey) {
+    el.btnBillToggleKey.textContent = isPro ? "Change key" : "Enter key";
+  }
+  if (el.billMethodTitle) {
+    el.billMethodTitle.textContent = acc.paymentMethod || "No payment method linked";
+  }
+  if (el.billEmailTitle) {
+    el.billEmailTitle.textContent = acc.signedIn ? acc.email : "Not signed in";
+  }
+  if (el.billDeviceSub) {
+    el.billDeviceSub.textContent = `Device: ${acc.deviceLabel || "This computer"}`;
+  }
+  if (el.btnBillEditAccount) {
+    el.btnBillEditAccount.textContent = acc.signedIn ? "Switch" : "Sign in";
+  }
+
+  // Invoices
+  if (el.billInvoicesList) {
+    const invs = acc.invoices || [];
+    if (invs.length === 0) {
+      el.billInvoicesList.innerHTML = `
+        <div class="settings-row">
+          <span class="settings-row-sub">No invoices yet — running on Free tier.</span>
+        </div>
+      `;
+    } else {
+      el.billInvoicesList.innerHTML = invs.map((inv) => `
+        <div class="settings-row">
+          <div class="invoice-left">
+            <span class="settings-row-title">${inv.date}</span>
+            <span class="status-chip ${inv.status === "due" ? "attention" : "active"}">${inv.status === "due" ? "DUE" : "PAID"}</span>
+          </div>
+          <div class="invoice-right">
+            <span class="invoice-amount">${inv.amount}</span>
+            <button type="button" class="icon-btn glass-btn invoice-dl-btn" data-receipt-url="${inv.receiptUrl || CHECKOUT_PRO_URL}" title="Open receipt">
+              <span class="material-symbols-rounded">arrow_downward</span>
+            </button>
+          </div>
+        </div>
+      `).join("");
+      el.billInvoicesList.querySelectorAll(".invoice-dl-btn").forEach((btn) => {
+        btn.addEventListener("click", () => openExternalSafe(btn.dataset.receiptUrl || CHECKOUT_PRO_URL));
+      });
+    }
+  }
+
+  // General prefs
+  if (el.prefDefaultRule && document.activeElement !== el.prefDefaultRule) {
+    el.prefDefaultRule.value = cfg.defaultRule || "200x230 20-50kb jpg";
+  }
+  if (el.prefOutputDir) {
+    el.prefOutputDir.textContent = cfg.outputDir || "Local application support folder";
+  }
+  if (el.prefAutoCopyGroup) {
+    el.prefAutoCopyGroup.querySelectorAll(".seg-btn").forEach((btn) => {
+      const want = btn.dataset.autocopy === "on";
+      btn.classList.toggle("active", want === Boolean(cfg.autoCopy));
+    });
+  }
+
+  // AI & Models tab
+  if (el.settingsFaceStatusSub && el.settingsFaceChip) {
+    const fs = state.faceRestoreStatus || {};
+    if (fs.ready) {
+      el.settingsFaceStatusSub.textContent = "CodeFormer ONNX runtime ready on this machine.";
+      el.settingsFaceChip.className = "status-chip active";
+      el.settingsFaceChip.textContent = "READY";
+    } else if (fs.supported) {
+      el.settingsFaceStatusSub.textContent = "Supported on macOS — downloads once when Face AI is enabled.";
+      el.settingsFaceChip.className = "status-chip free";
+      el.settingsFaceChip.textContent = "ON DEMAND";
+    } else {
+      el.settingsFaceStatusSub.textContent = "Currently available on macOS Apple Silicon.";
+      el.settingsFaceChip.className = "status-chip free";
+      el.settingsFaceChip.textContent = "MACOS";
+    }
+  }
+  if (el.settingsModelsList) {
+    el.settingsModelsList.innerHTML = (state.models || []).map((m) => `
+      <div class="settings-row">
+        <div class="settings-row-text">
+          <span class="settings-row-title">${m.label}</span>
+          <span class="settings-row-sub">${m.bestFor || m.description || ""}</span>
+        </div>
+        <span class="status-chip ${m.recommended ? "active" : "free"}">${m.badge || "4×"}</span>
+      </div>
+    `).join("");
+  }
+}
+
+async function openExternalSafe(url) {
+  if (!window.bbpOpenExternalURL) return;
+  try {
+    await window.bbpOpenExternalURL(url);
+  } catch (err) {
+    setFeedback("err", String(err));
+  }
+}
+
+async function persistSettingsPatch(patch) {
+  if (!window.bbpUpdateSettings) return null;
+  const cur = state.appSettings || {
+    defaultRule: "200x230 20-50kb jpg",
+    soundEnabled: state.soundEnabled || "on",
+    autoCopy: true,
+  };
+  const next = {
+    defaultRule: patch.defaultRule !== undefined ? patch.defaultRule : cur.defaultRule,
+    soundEnabled: patch.soundEnabled !== undefined ? patch.soundEnabled : state.soundEnabled,
+    autoCopy: patch.autoCopy !== undefined ? patch.autoCopy : cur.autoCopy,
+  };
+  const saved = await window.bbpUpdateSettings(next);
+  state.appSettings = saved;
+  return saved;
+}
+
+function setAuthStep(step, loadingMsg = "Sending verification code…") {
+  if (el.authStepEmail) el.authStepEmail.classList.toggle("hidden", step !== "email");
+  if (el.authStepLoading) el.authStepLoading.classList.toggle("hidden", step !== "loading");
+  if (el.authStepCode) el.authStepCode.classList.toggle("hidden", step !== "code");
+  if (el.authLoadingText) el.authLoadingText.textContent = loadingMsg;
+}
+
+function openAuthModal(step = "email") {
+  if (!el.authModal) return;
+  el.authModal.classList.remove("hidden");
+  if (el.authEmailErr) el.authEmailErr.classList.add("hidden");
+  if (el.authCodeErr) el.authCodeErr.classList.add("hidden");
+  if (el.authDemoHint) el.authDemoHint.classList.add("hidden");
+  setAuthStep(step);
+  if (step === "email" && el.authEmailInput) {
+    el.authEmailInput.value = (state.account && state.account.email) || "";
+    setTimeout(() => el.authEmailInput.focus(), 40);
+  } else if (step === "code" && el.authCodeInput) {
+    el.authCodeInput.value = "";
+    setTimeout(() => el.authCodeInput.focus(), 40);
+  }
+}
+
+function closeAuthModal() {
+  if (el.authModal) el.authModal.classList.add("hidden");
+}
+
+function formatOtpValue(raw) {
+  const digits = String(raw || "").replace(/\D/g, "").slice(0, 6);
+  return digits.length > 3 ? digits.slice(0, 3) + " " + digits.slice(3) : digits;
+}
+
+function wireSettingsAndAuthEvents() {
+  if (el.btnTopUpgrade) {
+    el.btnTopUpgrade.addEventListener("click", () => openSettings("billing"));
+  }
+  if (el.btnTopSettings) {
+    el.btnTopSettings.addEventListener("click", () => {
+      if (state.studioMode && state.studioTool === "settings") {
+        setStudioTool(state.lastWorkspaceTool || "single");
+      } else {
+        openSettings(state.settingsTab || "account");
+      }
+    });
+  }
+  if (el.btnSidebarAccount) {
+    el.btnSidebarAccount.addEventListener("click", () => openSettings("account"));
+  }
+  if (el.btnSidebarSettings) {
+    el.btnSidebarSettings.addEventListener("click", () => openSettings("billing"));
+  }
+  if (el.btnSettingsBack) {
+    el.btnSettingsBack.addEventListener("click", () => {
+      setStudioTool(state.lastWorkspaceTool || "single");
+    });
+  }
+
+  document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setSettingsTab(btn.dataset.settingsTab);
+      soundCue("tick");
+    });
+  });
+
+  // Account actions
+  if (el.btnAccPrimaryCta) {
+    el.btnAccPrimaryCta.addEventListener("click", () => {
+      const acc = state.account || {};
+      const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
+      if (isPro || acc.signedIn) {
+        setSettingsTab("billing");
+      } else {
+        openAuthModal("email");
+      }
+    });
+  }
+  if (el.btnAccSecondaryCta) {
+    el.btnAccSecondaryCta.addEventListener("click", () => {
+      const acc = state.account || {};
+      const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
+      if (isPro) {
+        openExternalSafe(CHECKOUT_PRO_URL);
+      } else {
+        setSettingsTab("billing");
+        if (el.billKeyDrawer) el.billKeyDrawer.classList.remove("hidden");
+        if (el.billKeyInput) setTimeout(() => el.billKeyInput.focus(), 60);
+      }
+    });
+  }
+  if (el.btnAccAuthAction) {
+    el.btnAccAuthAction.addEventListener("click", async () => {
+      const acc = state.account || {};
+      if (acc.signedIn && window.bbpSignOut) {
+        state.account = await window.bbpSignOut();
+        renderAccountAndBilling();
+        soundCue("tick");
+      } else {
+        openAuthModal("email");
+      }
+    });
+  }
+  if (el.btnAccDelete) {
+    el.btnAccDelete.addEventListener("click", () => {
+      if (el.accDeleteConfirm) el.accDeleteConfirm.classList.toggle("hidden");
+    });
+  }
+  if (el.btnAccDeleteCancel) {
+    el.btnAccDeleteCancel.addEventListener("click", () => {
+      if (el.accDeleteConfirm) el.accDeleteConfirm.classList.add("hidden");
+    });
+  }
+  if (el.btnAccDeleteConfirm) {
+    el.btnAccDeleteConfirm.addEventListener("click", async () => {
+      if (!window.bbpDeleteAccountData) return;
+      state.account = await window.bbpDeleteAccountData();
+      state.appSettings = {
+        defaultRule: "200x230 20-50kb jpg",
+        soundEnabled: "on",
+        autoCopy: true,
+        outputDir: (state.appSettings && state.appSettings.outputDir) || "",
+      };
+      state.soundEnabled = "on";
+      syncSoundButtons();
+      syncRuleInputs("200x230 20-50kb jpg");
+      if (el.accDeleteConfirm) el.accDeleteConfirm.classList.add("hidden");
+      renderAccountAndBilling();
+      soundCue("tick");
+    });
+  }
+  if (el.btnAccQuit) {
+    el.btnAccQuit.addEventListener("click", () => window.bbpWindowClose());
+  }
+
+  // Billing actions
+  if (el.btnBillCheckout) {
+    el.btnBillCheckout.addEventListener("click", () => openExternalSafe(CHECKOUT_PRO_URL));
+  }
+  if (el.btnBillToggleKey) {
+    el.btnBillToggleKey.addEventListener("click", () => {
+      if (!el.billKeyDrawer) return;
+      el.billKeyDrawer.classList.toggle("hidden");
+      if (!el.billKeyDrawer.classList.contains("hidden") && el.billKeyInput) {
+        setTimeout(() => el.billKeyInput.focus(), 40);
+      }
+    });
+  }
+  if (el.btnBillActivateKey) {
+    el.btnBillActivateKey.addEventListener("click", async () => {
+      if (!window.bbpActivateLicense || !el.billKeyInput) return;
+      try {
+        const nextAcc = await window.bbpActivateLicense(el.billKeyInput.value);
+        state.account = nextAcc;
+        el.billKeyInput.value = "";
+        if (el.billKeyFeedback) {
+          el.billKeyFeedback.textContent = "License activated on this device!";
+          el.billKeyFeedback.classList.remove("hidden", "err");
+        }
+        renderAccountAndBilling();
+        soundCue("copy");
+      } catch (err) {
+        if (el.billKeyFeedback) {
+          el.billKeyFeedback.textContent = String(err);
+          el.billKeyFeedback.classList.remove("hidden");
+          el.billKeyFeedback.classList.add("err");
+        }
+        soundCue("error");
+      }
+    });
+  }
+  if (el.btnBillUpdateMethod) {
+    el.btnBillUpdateMethod.addEventListener("click", () => openExternalSafe(CHECKOUT_PRO_URL));
+  }
+  if (el.btnBillEditAccount) {
+    el.btnBillEditAccount.addEventListener("click", () => openAuthModal("email"));
+  }
+
+  // General prefs
+  if (el.prefAutoCopyGroup) {
+    el.prefAutoCopyGroup.querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const autoCopy = btn.dataset.autocopy === "on";
+        try {
+          await persistSettingsPatch({ autoCopy });
+          renderAccountAndBilling();
+        } catch (_) {}
+      });
+    });
+  }
+  if (el.btnSavePrefs) {
+    el.btnSavePrefs.addEventListener("click", async () => {
+      if (!el.prefDefaultRule) return;
+      try {
+        const saved = await persistSettingsPatch({ defaultRule: el.prefDefaultRule.value });
+        if (saved) syncRuleInputs(saved.defaultRule);
+        if (el.prefSaveStatus) {
+          el.prefSaveStatus.textContent = "Preferences saved.";
+          el.prefSaveStatus.classList.remove("hidden", "err");
+        }
+        soundCue("copy");
+      } catch (err) {
+        if (el.prefSaveStatus) {
+          el.prefSaveStatus.textContent = String(err);
+          el.prefSaveStatus.classList.remove("hidden");
+          el.prefSaveStatus.classList.add("err");
+        }
+        soundCue("error");
+      }
+    });
+  }
+  if (el.btnOpenOutputDir) {
+    el.btnOpenOutputDir.addEventListener("click", () => window.bbpRevealOutput && window.bbpRevealOutput());
+  }
+
+  // Auth modal flow
+  if (el.btnCloseAuthModal) {
+    el.btnCloseAuthModal.addEventListener("click", closeAuthModal);
+  }
+  if (el.authModal) {
+    el.authModal.addEventListener("mousedown", (e) => {
+      if (e.target === el.authModal) closeAuthModal();
+    });
+  }
+  if (el.btnAuthUseKey) {
+    el.btnAuthUseKey.addEventListener("click", () => {
+      closeAuthModal();
+      openSettings("billing");
+      if (el.billKeyDrawer) el.billKeyDrawer.classList.remove("hidden");
+      if (el.billKeyInput) setTimeout(() => el.billKeyInput.focus(), 60);
+    });
+  }
+
+  const sendCode = async (e) => {
+    if (e) e.preventDefault();
+    if (!el.authEmailInput || !window.bbpSendAuthCode) return;
+    const email = el.authEmailInput.value.trim();
+    if (el.authEmailErr) el.authEmailErr.classList.add("hidden");
+    setAuthStep("loading", "Sending verification code…");
+    try {
+      const [res] = await Promise.all([
+        window.bbpSendAuthCode(email),
+        new Promise((r) => setTimeout(r, 420)),
+      ]);
+      state.authEmailPending = res.email;
+      if (el.authCodeSentTo) el.authCodeSentTo.textContent = `Code sent to ${res.email}`;
+      if (el.authDemoHint) {
+        if (res.demoCode) {
+          el.authDemoHint.textContent = `Local code: ${formatOtpValue(res.demoCode)}`;
+          el.authDemoHint.classList.remove("hidden");
+        } else {
+          el.authDemoHint.classList.add("hidden");
+        }
+      }
+      setAuthStep("code");
+      if (el.authCodeInput) {
+        el.authCodeInput.value = "";
+        setTimeout(() => el.authCodeInput.focus(), 40);
+      }
+      soundCue("tick");
+    } catch (err) {
+      setAuthStep("email");
+      if (el.authEmailErr) {
+        el.authEmailErr.textContent = String(err);
+        el.authEmailErr.classList.remove("hidden");
+      }
+      soundCue("error");
+    }
+  };
+
+  if (el.authStepEmail) {
+    el.authStepEmail.addEventListener("submit", sendCode);
+  }
+  if (el.btnAuthResend) {
+    el.btnAuthResend.addEventListener("click", () => sendCode());
+  }
+  if (el.authCodeInput) {
+    el.authCodeInput.addEventListener("input", () => {
+      el.authCodeInput.value = formatOtpValue(el.authCodeInput.value);
+    });
+  }
+  if (el.authStepCode) {
+    el.authStepCode.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!el.authCodeInput || !window.bbpVerifyAuthCode) return;
+      if (el.authCodeErr) el.authCodeErr.classList.add("hidden");
+      setAuthStep("loading", "Signing you in…");
+      try {
+        const [acc] = await Promise.all([
+          window.bbpVerifyAuthCode(state.authEmailPending, el.authCodeInput.value),
+          new Promise((r) => setTimeout(r, 380)),
+        ]);
+        state.account = acc;
+        closeAuthModal();
+        renderAccountAndBilling();
+        soundCue("copy");
+      } catch (err) {
+        setAuthStep("code");
+        if (el.authCodeErr) {
+          el.authCodeErr.textContent = String(err);
+          el.authCodeErr.classList.remove("hidden");
+        }
+        soundCue("error");
+      }
+    });
+  }
 }
 
 // ============================================================
@@ -3678,7 +4394,7 @@ function renderFerrisOrbit() {
   state._lastOrbitSwap = null;
 
   const jobs = (state.batch && state.batch.jobs) || [];
-  const showLayer = jobs.length > 1 && state.studioTool !== "stitch";
+  const showLayer = jobs.length > 1 && state.studioTool !== "stitch" && state.studioTool !== "settings";
 
   el.ferrisOrbitLayer.classList.toggle("hidden", !showLayer);
   el.ferrisOrbitLayer.classList.toggle("is-collapsed", !state.expanded || !showLayer);

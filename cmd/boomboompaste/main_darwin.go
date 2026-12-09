@@ -316,6 +316,47 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 	case "bbpWindowClose":
 		a.WindowClose()
 		return nil, nil
+	case "bbpGetAccountState":
+		return a.GetAccountState(), nil
+	case "bbpSendAuthCode":
+		var email string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &email)
+		}
+		return a.SendAuthCode(email)
+	case "bbpVerifyAuthCode":
+		var email, code string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &email)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &code)
+		}
+		return a.VerifyAuthCode(email, code)
+	case "bbpActivateLicense":
+		var key string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &key)
+		}
+		return a.ActivateLicense(key)
+	case "bbpSignOut":
+		return a.SignOut()
+	case "bbpDeleteAccountData":
+		return a.DeleteAccountData()
+	case "bbpUpdateSettings":
+		var cfg app.AppSettings
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw[0], &cfg); err != nil {
+				return nil, err
+			}
+		}
+		return a.UpdateSettings(cfg)
+	case "bbpOpenExternalURL":
+		var rawURL string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &rawURL)
+		}
+		return nil, a.OpenExternalURL(rawURL)
 	case "bbpSetAlwaysOnTop":
 		var onTop bool
 		if len(raw) > 0 {
