@@ -152,18 +152,26 @@ html.platform-mac.notch-open.studio-open .vignette {
     background-color 140ms ease 120ms,
     border-color 140ms ease 120ms,
     box-shadow 220ms ease;
-  will-change: width, height, margin-top, border-radius, transform;
+  will-change: width, height, margin-top, border-radius;
 }
 
-.notch-card.is-notch-catch:not(.expanded) {
-  animation: notchPillCatch 260ms cubic-bezier(0.22, 1, 0.36, 1);
+.notch-card.is-notch-ripple:not(.expanded) {
+  animation: notchTideRipple 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes notchPillCatch {
-  0% { transform: scale(1, 1); }
-  32% { transform: scale(0.92, 1.18); }
-  68% { transform: scale(1.04, 0.96); }
-  100% { transform: scale(1, 1); }
+@keyframes notchTideRipple {
+  0% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 2px 10px rgba(0, 0, 0, 0.36),
+      0 0 0 0 rgba(255, 255, 255, 0.20);
+  }
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 2px 10px rgba(0, 0, 0, 0.36),
+      0 0 0 7px rgba(255, 255, 255, 0);
+  }
 }
 
 /* Concave curved top-edge notch ears on sideways bubble / done bulge / expanded macOS card */
@@ -262,10 +270,10 @@ html.platform-mac.notch-open.studio-open .vignette {
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 24px 64px rgba(0, 0, 0, 0.78);
   transition:
-    width 360ms cubic-bezier(0.16, 1.04, 0.3, 1),
-    height 360ms cubic-bezier(0.16, 1.04, 0.3, 1),
-    margin-top 300ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-radius 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 180ms ease,
     border-color 180ms ease,
     box-shadow 300ms ease;
@@ -497,17 +505,17 @@ html:not(.platform-mac) .notch-card.expanded {
 
 .notch-card.expanded .top-row,
 .notch-card.expanded .bottom-row {
-  animation: notchRowSettle 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: notchTideSettle 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .notch-card.expanded .bottom-row {
-  animation-delay: 36ms;
+  animation-delay: 28ms;
 }
 
-@keyframes notchRowSettle {
+@keyframes notchTideSettle {
   from {
-    opacity: 0.72;
-    transform: translateY(-4px);
+    opacity: 0.78;
+    transform: translateY(-3px);
   }
   to {
     opacity: 1;
@@ -1774,19 +1782,6 @@ html:not(.platform-mac) .notch-card.expanded {
   color: var(--text-primary);
 }
 
-.nav-pill:active,
-.sidebar-preset-btn:active,
-.sidebar-model-card:active,
-.model-trigger-btn:active,
-.settings-row-btn:active {
-  transform: scale(0.972);
-}
-
-.nav-pill.active .nav-badge {
-  transform: scale(1.06);
-  transition: transform 240ms cubic-bezier(0.22, 1.35, 0.36, 1);
-}
-
 .nav-pill.active {
   background: rgba(255, 255, 255, 0.075);
   border-color: transparent;
@@ -2446,15 +2441,17 @@ html:not(.platform-mac) .notch-card.expanded {
   pointer-events: none;
 }
 
-.is-morph-hit {
-  animation: morphAnchorCatch 260ms cubic-bezier(0.22, 1, 0.36, 1);
+.is-tide-ripple {
+  animation: anchorTideRipple 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes morphAnchorCatch {
-  0% { transform: scale(1, 1); }
-  30% { transform: scale(0.955, 1.03); }
-  66% { transform: scale(1.018, 0.986); }
-  100% { transform: scale(1, 1); }
+@keyframes anchorTideRipple {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, 0);
+  }
 }
 
 .sidebar-model-top {
@@ -2528,23 +2525,23 @@ html:not(.platform-mac) .notch-card.expanded {
   flex-direction: column;
   overflow: hidden;
   transition:
-    left 260ms cubic-bezier(0.32, 0, 0.2, 1),
-    top 260ms cubic-bezier(0.32, 0, 0.2, 1),
-    width 260ms cubic-bezier(0.32, 0, 0.2, 1),
-    height 250ms cubic-bezier(0.32, 0, 0.2, 1),
-    border-radius 140ms ease 110ms,
-    opacity 110ms ease 160ms;
+    left 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 160ms ease 100ms,
+    opacity 120ms ease 170ms;
   will-change: left, top, width, height, border-radius, opacity;
 }
 
 .morph-menu-card.is-open {
   transition:
-    left 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
-    top 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
-    width 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
-    height 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
-    border-radius 240ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 140ms ease;
+    left 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
 }
 
 .morph-menu-head,
@@ -2621,33 +2618,28 @@ html:not(.platform-mac) .notch-card.expanded {
   text-align: left;
   cursor: pointer;
   opacity: 0;
-  transform: translateY(5px) scale(0.985);
+  transform: translateY(4px);
   transition:
     background 0.14s ease,
-    opacity 180ms ease,
+    opacity 190ms ease,
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .morph-menu-card.is-open .morph-menu-row {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translateY(0);
   transition:
     background 0.14s ease,
-    opacity 190ms ease calc(40ms + var(--i, 0) * 16ms),
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1) calc(35ms + var(--i, 0) * 16ms);
+    opacity 200ms ease calc(35ms + var(--i, 0) * 14ms),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1) calc(30ms + var(--i, 0) * 14ms);
 }
 
 .morph-menu-card.is-submerging .morph-menu-row {
   opacity: 0;
-  transform: translateY(-4px) scale(0.96);
+  transform: translateY(-3px);
   transition:
-    opacity 70ms ease,
+    opacity 75ms ease,
     transform 130ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.morph-menu-row.is-picked {
-  transform: scale(0.968) !important;
-  background: rgba(255, 255, 255, 0.10) !important;
 }
 
 .morph-menu-row + .morph-menu-row {

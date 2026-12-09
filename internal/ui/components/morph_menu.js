@@ -1,7 +1,7 @@
 /**
- * Reusable fluid frosted-glass context menu applying subtle 12-principles physics:
- * anticipation compression, spring emerge, staggered row follow-through, and an
- * elastic anchor catch hit when submerging back into the trigger button.
+ * Reusable fluid frosted-glass context menu with calm water-tide motion:
+ * smooth asymptotic swell on emerge, gentle wave follow-through across rows,
+ * and a subtle receding shoreline ripple on the anchor with zero bounce/shake.
  */
 (function (global) {
   function createMorphMenu({
@@ -12,14 +12,14 @@
     width = 248,
     hoverCloseDelayMs = 95,
     onOpenChange = null,
-    onSubmergeHit = null,
+    onSubmerge = null,
   }) {
     let openState = false;
     let activeAnchor = null;
     let closeTimer = null;
     let hoverTimer = null;
     let revealTimer = null;
-    let hitTimer = null;
+    let rippleTimer = null;
 
     function clearTimers() {
       if (closeTimer) {
@@ -34,19 +34,19 @@
         clearTimeout(revealTimer);
         revealTimer = null;
       }
-      if (hitTimer) {
-        clearTimeout(hitTimer);
-        hitTimer = null;
+      if (rippleTimer) {
+        clearTimeout(rippleTimer);
+        rippleTimer = null;
       }
     }
 
-    function triggerAnchorCatch(anchor) {
+    function triggerTideRipple(anchor) {
       if (!anchor) return;
-      anchor.classList.remove("is-morph-hit");
+      anchor.classList.remove("is-tide-ripple");
       void anchor.offsetWidth;
-      anchor.classList.add("is-morph-hit");
-      if (onSubmergeHit) onSubmergeHit();
-      setTimeout(() => anchor.classList.remove("is-morph-hit"), 280);
+      anchor.classList.add("is-tide-ripple");
+      if (onSubmerge) onSubmerge();
+      setTimeout(() => anchor.classList.remove("is-tide-ripple"), 400);
     }
 
     function renderItems(items) {
@@ -93,9 +93,8 @@
 
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          btn.classList.add("is-picked");
           if (item.onSelect) item.onSelect(item);
-          setTimeout(() => close(), 45);
+          close();
         });
         listEl.appendChild(btn);
       });
@@ -112,7 +111,7 @@
       clearTimers();
 
       if (activeAnchor && activeAnchor !== anchorEl) {
-        activeAnchor.classList.remove("is-morph-hidden", "is-morph-hit");
+        activeAnchor.classList.remove("is-morph-hidden", "is-tide-ripple");
       }
       activeAnchor = anchorEl || activeAnchor;
       openState = true;
@@ -131,8 +130,7 @@
             height: window.innerHeight,
           };
 
-      // Measure natural height cleanly without transitions
-      cardEl.classList.remove("is-open", "is-submerging", "is-emerge-settle");
+      cardEl.classList.remove("is-open", "is-submerging");
       cardEl.style.transition = "none";
       cardEl.style.width = `${width}px`;
       cardEl.style.height = "auto";
@@ -152,13 +150,11 @@
       const targetLeft = Math.max(minLeft, Math.min(r.left, maxLeft));
       const targetTop = Math.max(minTop, Math.min(r.top, maxTop));
 
-      // Anticipation: start slightly compressed inside anchor rect before springing out
-      const padW = r.width * 0.03;
-      const padH = r.height * 0.04;
-      cardEl.style.left = `${Math.round(r.left + padW)}px`;
-      cardEl.style.top = `${Math.round(r.top + padH)}px`;
-      cardEl.style.width = `${Math.round(r.width - padW * 2)}px`;
-      cardEl.style.height = `${Math.round(r.height - padH * 2)}px`;
+      // Flush anchor start — zero jitter, pure calm tide rise
+      cardEl.style.left = `${Math.round(r.left)}px`;
+      cardEl.style.top = `${Math.round(r.top)}px`;
+      cardEl.style.width = `${Math.round(r.width)}px`;
+      cardEl.style.height = `${Math.round(r.height)}px`;
       cardEl.style.borderRadius = startRadius;
       void cardEl.offsetWidth;
 
@@ -199,7 +195,7 @@
       cardEl.classList.remove("is-open");
       cardEl.classList.add("is-submerging");
 
-      // Shrink shell back into anchor rect; keep shell visible while collapsing like notch
+      // Recede smoothly back to anchor rect like water drawing back from shore
       requestAnimationFrame(() => {
         cardEl.style.left = `${Math.round(r.left)}px`;
         cardEl.style.top = `${Math.round(r.top)}px`;
@@ -209,13 +205,12 @@
         cardEl.style.opacity = "0";
       });
 
-      // Reveal anchor right before landing, then fire physical catch impact hit!
       revealTimer = setTimeout(() => {
         if (anchor && !openState) anchor.classList.remove("is-morph-hidden");
-      }, 150);
+      }, 140);
 
-      hitTimer = setTimeout(() => {
-        if (anchor && !openState) triggerAnchorCatch(anchor);
+      rippleTimer = setTimeout(() => {
+        if (anchor && !openState) triggerTideRipple(anchor);
       }, 190);
 
       closeTimer = setTimeout(() => {
@@ -224,7 +219,7 @@
         cardEl.classList.remove("is-submerging");
         layerEl.classList.add("hidden");
         activeAnchor = null;
-      }, 290);
+      }, 300);
     }
 
     function toggle(anchorEl, items) {
