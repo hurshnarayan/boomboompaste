@@ -2852,26 +2852,6 @@ function wireEvents() {
   });
   if (el.btnModelCompact) el.btnModelCompact.addEventListener("click", () => openModelModal(!state.modelModalOpen, el.btnModelCompact));
   if (el.btnModelStudio) el.btnModelStudio.addEventListener("click", () => openModelModal(!state.modelModalOpen, el.btnModelStudio));
-  if (el.modelModal) {
-    el.modelModal.addEventListener("mousedown", (e) => {
-      if (e.target === el.modelModal) openModelModal(false);
-    });
-  }
-  if (el.modelPopoverCard) {
-    el.modelPopoverCard.addEventListener("mouseenter", () => {
-      if (modelHoverLeaveTimer) {
-        clearTimeout(modelHoverLeaveTimer);
-        modelHoverLeaveTimer = null;
-      }
-    });
-    el.modelPopoverCard.addEventListener("mouseleave", () => {
-      if (!state.modelModalOpen) return;
-      if (modelHoverLeaveTimer) clearTimeout(modelHoverLeaveTimer);
-      modelHoverLeaveTimer = setTimeout(() => {
-        if (state.modelModalOpen) openModelModal(false);
-      }, 90);
-    });
-  }
 
   if (el.btnGuideCompact) el.btnGuideCompact.addEventListener("click", () => openGuide(!state.guideOpen));
   if (el.btnGuideStudio) el.btnGuideStudio.addEventListener("click", () => openGuide(!state.guideOpen));
@@ -2910,51 +2890,46 @@ function syncModelUI() {
   renderModelModalList();
 }
 
-function renderModelModalList() {
-  if (!el.modelModalList) return;
-  el.modelModalList.innerHTML = "";
-  for (const m of state.models) {
-    const active = m.id === state.modelId;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "model-popover-row" + (active ? " active" : "");
-    btn.title = [m.description, m.constraint ? `Constraint: ${m.constraint}` : ""].filter(Boolean).join(" — ");
+let modelMorphMenu = null;
 
-    const textCol = document.createElement("div");
-    textCol.className = "model-row-text";
-    const nameEl = document.createElement("span");
-    nameEl.className = "model-row-name";
-    nameEl.textContent = m.label;
-    const subEl = document.createElement("span");
-    subEl.className = "model-row-sub";
-    subEl.textContent = [m.bestFor, m.speedNote ? m.speedNote.split("·")[0].trim() : ""].filter(Boolean).join(" · ");
-    textCol.appendChild(nameEl);
-    textCol.appendChild(subEl);
-    btn.appendChild(textCol);
-
-    const rightCol = document.createElement("div");
-    rightCol.className = "model-row-right";
-    if (m.badge) {
-      const badge = document.createElement("span");
-      badge.className = "model-row-badge";
-      badge.textContent = m.badge;
-      rightCol.appendChild(badge);
-    }
-    if (active) {
-      const chk = document.createElement("span");
-      chk.className = "material-symbols-rounded model-row-check";
-      chk.textContent = "check";
-      rightCol.appendChild(chk);
-    }
-    btn.appendChild(rightCol);
-
-    btn.addEventListener("click", () => {
+function buildModelMenuItems() {
+  return (state.models || []).map((m) => ({
+    id: m.id,
+    label: m.label,
+    sub: [m.bestFor, m.speedNote ? m.speedNote.split("·")[0].trim() : ""].filter(Boolean).join(" · "),
+    badge: m.badge || "",
+    active: m.id === state.modelId,
+    title: [m.description, m.constraint ? `Constraint: ${m.constraint}` : ""].filter(Boolean).join(" — "),
+    onSelect: () => {
       state.modelId = m.id;
       syncModelUI();
       soundCue("copy");
-      openModelModal(false);
+    },
+  }));
+}
+
+function getModelMorphMenu() {
+  if (!modelMorphMenu && typeof window.createMorphMenu === "function") {
+    modelMorphMenu = window.createMorphMenu({
+      layerEl: el.modelModal,
+      cardEl: el.modelPopoverCard,
+      listEl: el.modelModalList,
+      boundsEl: el.notchCard,
+      width: 248,
+      hoverCloseDelayMs: 95,
+      onOpenChange: (isOpen) => {
+        state.modelModalOpen = isOpen;
+        syncOverlayInteractive();
+      },
     });
-    el.modelModalList.appendChild(btn);
+  }
+  return modelMorphMenu;
+}
+
+function renderModelModalList() {
+  const menu = getModelMorphMenu();
+  if (menu && menu.isOpen()) {
+    menu.updateItems(buildModelMenuItems());
   }
 }
 
@@ -2964,100 +2939,19 @@ function syncOverlayInteractive() {
   }
 }
 
-let activeModelAnchor = null;
-let modelCloseTimer = null;
-let modelHoverLeaveTimer = null;
-
 function openModelModal(open, anchorEl) {
   const next = !!open;
   if (next && state.guideOpen) {
     openGuide(false);
   }
-  const card = el.modelPopoverCard;
-  if (!el.modelModal || !card) return;
-
-  if (modelCloseTimer) {
-    clearTimeout(modelCloseTimer);
-    modelCloseTimer = null;
-  }
-  if (modelHoverLeaveTimer) {
-    clearTimeout(modelHoverLeaveTimer);
-    modelHoverLeaveTimer = null;
-  }
-
-  const trigger = anchorEl || activeModelAnchor || (state.studioMode ? el.btnModelStudio : el.btnModelCompact);
-  state.modelModalOpen = next;
-
+  const menu = getModelMorphMenu();
+  if (!menu) return;
   if (next) {
-    if (activeModelAnchor) activeModelAnchor.classList.remove("is-morph-hidden");
-    activeModelAnchor = trigger || null;
-    renderModelModalList();
-    el.modelModal.classList.remove("hidden");
-
-    const cardRect = el.notchCard
-      ? el.notchCard.getBoundingClientRect()
-      : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth, height: window.innerHeight };
-    const popW = 248;
-
-    // Measure full natural height cleanly, bounded within the active card
-    card.style.transition = "none";
-    card.style.width = `${popW}px`;
-    card.style.height = "auto";
-    const maxAvailH = Math.max(160, cardRect.height - 16);
-    const naturalH = Math.min(card.scrollHeight || 352, maxAvailH);
-
-    const r = trigger ? trigger.getBoundingClientRect() : { left: cardRect.left + 12, top: cardRect.top + 48, width: popW, height: 34 };
-    const startRadius = trigger && trigger.classList.contains("model-trigger-btn") ? "999px" : "10px";
-    const minLeft = cardRect.left + 8;
-    const maxLeft = Math.max(minLeft, cardRect.right - popW - 8);
-    const minTop = cardRect.top + 8;
-    const maxTop = Math.max(minTop, cardRect.bottom - naturalH - 8);
-    const targetLeft = Math.max(minLeft, Math.min(r.left, maxLeft));
-    const targetTop = Math.max(minTop, Math.min(r.top, maxTop));
-
-    // Start directly inside the button's exact rect
-    card.classList.add("is-morphing-closed");
-    card.style.left = `${Math.round(r.left)}px`;
-    card.style.top = `${Math.round(r.top)}px`;
-    card.style.width = `${Math.round(r.width)}px`;
-    card.style.height = `${Math.round(r.height)}px`;
-    card.style.borderRadius = startRadius;
-    card.style.opacity = "0.75";
-    void card.offsetWidth;
-
-    card.style.transition = "";
-    requestAnimationFrame(() => {
-      if (trigger) trigger.classList.add("is-morph-hidden");
-      card.classList.remove("is-morphing-closed");
-      card.style.left = `${Math.round(targetLeft)}px`;
-      card.style.top = `${Math.round(targetTop)}px`;
-      card.style.width = `${popW}px`;
-      card.style.height = `${naturalH}px`;
-      card.style.borderRadius = "18px";
-      card.style.opacity = "1";
-    });
+    const trigger = anchorEl || (state.studioMode ? el.btnModelStudio : el.btnModelCompact);
+    menu.open(trigger, buildModelMenuItems());
   } else {
-    const r = activeModelAnchor ? activeModelAnchor.getBoundingClientRect() : null;
-    if (activeModelAnchor) activeModelAnchor.classList.remove("is-morph-hidden");
-    if (r && r.width > 0) {
-      const endRadius = activeModelAnchor.classList.contains("model-trigger-btn") ? "999px" : "10px";
-      card.classList.add("is-morphing-closed");
-      card.style.left = `${Math.round(r.left)}px`;
-      card.style.top = `${Math.round(r.top)}px`;
-      card.style.width = `${Math.round(r.width)}px`;
-      card.style.height = `${Math.round(r.height)}px`;
-      card.style.borderRadius = endRadius;
-      card.style.opacity = "0";
-      modelCloseTimer = setTimeout(() => {
-        el.modelModal.classList.add("hidden");
-        activeModelAnchor = null;
-      }, 210);
-    } else {
-      el.modelModal.classList.add("hidden");
-      activeModelAnchor = null;
-    }
+    menu.close();
   }
-  syncOverlayInteractive();
 }
 
 function openGuide(open) {

@@ -2453,15 +2453,15 @@ html:not(.platform-mac) .notch-card.expanded {
   font-size: 10.5px;
 }
 
-/* Fluid Morphing Frosted Model Popover */
-.model-popover-layer {
+/* Reusable Fluid Morphing Context Menu (matches notch submerge physics) */
+.morph-menu-layer {
   position: fixed;
   inset: 0;
   z-index: 45;
   background: transparent;
 }
 
-.model-popover {
+.morph-menu-card {
   position: fixed;
   background: rgba(24, 26, 30, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.13);
@@ -2473,15 +2473,48 @@ html:not(.platform-mac) .notch-card.expanded {
   flex-direction: column;
   overflow: hidden;
   transition:
-    left 290ms cubic-bezier(0.16, 1, 0.3, 1),
-    top 290ms cubic-bezier(0.16, 1, 0.3, 1),
-    width 290ms cubic-bezier(0.16, 1, 0.3, 1),
-    height 290ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-radius 260ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 180ms ease;
+    left 260ms cubic-bezier(0.32, 0, 0.2, 1),
+    top 260ms cubic-bezier(0.32, 0, 0.2, 1),
+    width 260ms cubic-bezier(0.32, 0, 0.2, 1),
+    height 250ms cubic-bezier(0.32, 0, 0.2, 1),
+    border-radius 140ms ease 110ms,
+    opacity 110ms ease 160ms;
+  will-change: left, top, width, height, border-radius, opacity;
 }
 
-.model-popover-head {
+.morph-menu-card.is-open {
+  transition:
+    left 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
+    top 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
+    width 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
+    height 340ms cubic-bezier(0.16, 1.04, 0.3, 1),
+    border-radius 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 140ms ease;
+}
+
+.morph-menu-head,
+.morph-menu-list {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.95);
+  filter: blur(4px);
+  transition:
+    opacity 85ms ease,
+    transform 160ms cubic-bezier(0.4, 0, 0.2, 1),
+    filter 100ms ease;
+}
+
+.morph-menu-card.is-open .morph-menu-head,
+.morph-menu-card.is-open .morph-menu-list {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  transition:
+    opacity 200ms ease 75ms,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1) 45ms,
+    filter 190ms ease 60ms;
+}
+
+.morph-menu-head {
   padding: 9px 12px 7px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.065);
   display: flex;
@@ -2489,46 +2522,38 @@ html:not(.platform-mac) .notch-card.expanded {
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
-  transition: opacity 150ms ease 40ms;
 }
 
-.model-popover.is-morphing-closed .model-popover-head,
-.model-popover.is-morphing-closed .model-popover-list {
-  opacity: 0;
-  transition: opacity 80ms ease;
-}
-
-.model-popover-title {
+.morph-menu-title {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: rgba(255, 255, 255, 0.64);
 }
 
-.model-popover-list {
+.morph-menu-list {
   flex: 1;
   min-height: 0;
   padding: 4px 6px 6px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  transition: opacity 170ms ease 50ms;
 }
 
-.model-popover-list::-webkit-scrollbar {
+.morph-menu-list::-webkit-scrollbar {
   width: 3px;
 }
 
-.model-popover-list::-webkit-scrollbar-track {
+.morph-menu-list::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.model-popover-list::-webkit-scrollbar-thumb {
+.morph-menu-list::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
 }
 
-.model-popover-row {
+.morph-menu-row {
   width: 100%;
   border: none;
   background: transparent;
@@ -2543,22 +2568,22 @@ html:not(.platform-mac) .notch-card.expanded {
   transition: background 0.14s ease;
 }
 
-.model-popover-row + .model-popover-row {
+.morph-menu-row + .morph-menu-row {
   border-top: 1px solid rgba(255, 255, 255, 0.045);
 }
 
-.model-popover-row:hover {
+.morph-menu-row:hover {
   background: rgba(255, 255, 255, 0.065);
 }
 
-.model-row-text {
+.morph-row-text {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
 
-.model-row-name {
+.morph-row-name {
   font-size: 12px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.94);
@@ -2567,7 +2592,7 @@ html:not(.platform-mac) .notch-card.expanded {
   text-overflow: ellipsis;
 }
 
-.model-row-sub {
+.morph-row-sub {
   font-size: 10px;
   color: rgba(255, 255, 255, 0.50);
   white-space: nowrap;
@@ -2575,21 +2600,21 @@ html:not(.platform-mac) .notch-card.expanded {
   text-overflow: ellipsis;
 }
 
-.model-row-right {
+.morph-row-right {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
 
-.model-row-badge {
+.morph-row-badge {
   font-size: 9.5px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.44);
   white-space: nowrap;
 }
 
-.model-row-check {
+.morph-row-check {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.94);
 }
