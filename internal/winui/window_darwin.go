@@ -82,7 +82,7 @@ func goBBPHotkey() {
 	}
 }
 
-// WebViewWindow hosts BoomBoomPaste's macOS WKWebView transparent notch canvas.
+// WebViewWindow hosts Sizzie's macOS WKWebView transparent notch canvas.
 type WebViewWindow struct {
 	ptr unsafe.Pointer
 }

@@ -350,8 +350,8 @@ static void bbpSetupMainMenu(void) {
 
 	NSMenuItem *appItem = [[NSMenuItem alloc] init];
 	[mainMenu addItem:appItem];
-	NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"BoomBoomPaste"];
-	[appMenu addItemWithTitle:@"Quit BoomBoomPaste" action:@selector(terminate:) keyEquivalent:@"q"];
+	NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"Sizzie"];
+	[appMenu addItemWithTitle:@"Quit Sizzie" action:@selector(terminate:) keyEquivalent:@"q"];
 	[appItem setSubmenu:appMenu];
 
 	NSMenuItem *editItem = [[NSMenuItem alloc] init];
@@ -424,7 +424,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 	gDispatchFn = dispatchFn;
 
 	bbpRunOnMainSync(^{
-		[[NSProcessInfo processInfo] disableAutomaticTermination:@"BoomBoomPaste notch utility"];
+		[[NSProcessInfo processInfo] disableAutomaticTermination:@"Sizzie notch utility"];
 		[[NSProcessInfo processInfo] disableSuddenTermination];
 		[NSApplication sharedApplication];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -467,7 +467,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		                                                         styleMask:mask
 		                                                           backing:NSBackingStoreBuffered
 		                                                             defer:NO];
-		[panel setTitle:(title ? [NSString stringWithUTF8String:title] : @"BoomBoomPaste")];
+		[panel setTitle:(title ? [NSString stringWithUTF8String:title] : @"Sizzie")];
 		[panel setOpaque:NO];
 		[panel setBackgroundColor:[NSColor clearColor]];
 		[panel setHasShadow:NO];
@@ -507,7 +507,7 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 		gDelegate.panel = panel;
 		gDelegate.webView = webView;
 
-		// Top-right macOS menu bar item so user can always open or quit BoomBoomPaste.
+		// Top-right macOS menu bar item so user can always open or quit Sizzie.
 		NSStatusItem *statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
 		if (statusItem.button) {
 			NSImage *icon = [NSImage imageWithSize:NSMakeSize(16, 16) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
@@ -523,14 +523,14 @@ void *bbpCreateNotchWindow(const char *title, int canvasW, int canvasH,
 			}];
 			[icon setTemplate:YES];
 			statusItem.button.image = icon;
-			statusItem.button.toolTip = @"BoomBoomPaste";
+			statusItem.button.toolTip = @"Sizzie";
 		}
 		NSMenu *statusMenu = [[NSMenu alloc] init];
 		NSMenuItem *openItem = [[NSMenuItem alloc] initWithTitle:@"Open Notch" action:@selector(statusOpenNotch:) keyEquivalent:@""];
 		[openItem setTarget:gDelegate];
 		[statusMenu addItem:openItem];
 		[statusMenu addItem:[NSMenuItem separatorItem]];
-		NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit BoomBoomPaste" action:@selector(statusQuitApp:) keyEquivalent:@"q"];
+		NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit Sizzie" action:@selector(statusQuitApp:) keyEquivalent:@"q"];
 		[quitItem setTarget:gDelegate];
 		[statusMenu addItem:quitItem];
 		statusItem.menu = statusMenu;

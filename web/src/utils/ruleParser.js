@@ -72,7 +72,7 @@ function formatKBLabel(kb) {
 
 /**
  * Mirrors internal/rules/parser.go so the web UI validates rules identically
- * to the native BoomBoomPaste backend.
+ * to the native Sizzie backend.
  */
 export function parseRule(input) {
   const trimmed = (input || '').trim()

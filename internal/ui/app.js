@@ -3324,7 +3324,7 @@ async function init() {
 // ============================================================
 // Settings, Account, Billing & Minimal macOS Sign-In Sheet
 // ============================================================
-const CHECKOUT_PRO_URL = "https://boomboompaste.com/upgrade";
+const CHECKOUT_PRO_URL = "https://sizzie.app/upgrade";
 
 function openSettings(tab = "account") {
   state.settingsTab = tab;
@@ -3417,7 +3417,7 @@ function renderAccountAndBilling() {
         ? "Pro Lifetime"
         : acc.signedIn
           ? "Free Plan"
-          : "BoomBoomPaste Free";
+          : "Sizzie Free";
   }
   if (el.accPlanBadge) {
     el.accPlanBadge.className = "status-chip " + (isAttention ? "attention" : isPro ? "active" : "free");

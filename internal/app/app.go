@@ -150,7 +150,7 @@ type App struct {
 	pendingAuth   *pendingAuthChallenge
 }
 
-// NewApp constructs the BoomBoomPaste backend and starts local asset serving.
+// NewApp constructs the Sizzie backend and starts local asset serving.
 func NewApp(uiFS fs.FS) (*App, error) {
 	runner := upscayl.NewRunner()
 	go func() {
@@ -244,7 +244,7 @@ func (a *App) Bootstrap() BootstrapData {
 		Presets:     rules.Presets(),
 		Models:      a.upscaler.AvailableModels(),
 		DefaultRule: defRule,
-		AppName:     "BoomBoomPaste",
+		AppName:     "Sizzie",
 		Tagline:     "Drop. Fix. Paste",
 		FaceRestore: pipeline.GetFaceRestoreStatus(),
 		Account:     acc,
@@ -797,10 +797,10 @@ func makePreviewImage(img image.Image, maxSide int) image.Image {
 
 func defaultOutputDir() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		return filepath.Join(local, "BoomBoomPaste", "out")
+		return filepath.Join(local, "Sizzie", "out")
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		return filepath.Join(cfgDir, "BoomBoomPaste", "out")
+		return filepath.Join(cfgDir, "Sizzie", "out")
 	}
-	return filepath.Join(os.TempDir(), "BoomBoomPaste", "out")
+	return filepath.Join(os.TempDir(), "Sizzie", "out")
 }

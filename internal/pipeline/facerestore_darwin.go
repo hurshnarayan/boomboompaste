@@ -69,7 +69,7 @@ static int bbpEnsureCodeFormerLoaded(const char *libPath, const char *modelPath,
 	}
 
 	OrtEnv *env = NULL;
-	OrtStatus *st = ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "boomboompaste", &env);
+	OrtStatus *st = ort->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "sizzie", &env);
 	if (st) {
 		snprintf(errBuf, errCap, "CreateEnv: %s", ort->GetErrorMessage(st));
 		ort->ReleaseStatus(st);
