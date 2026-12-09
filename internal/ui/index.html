@@ -1064,28 +1064,17 @@
     </div>
   </div>
 
-  <!-- Rich 7-Model Picker Modal -->
-  <div class="model-modal-backdrop hidden" id="modelModal">
-    <div class="model-modal" role="dialog" aria-modal="true" aria-labelledby="modelModalTitle">
-      <div class="model-modal-head">
-        <div class="model-modal-title-wrap">
-          <h2 class="model-modal-title" id="modelModalTitle">AI Upscaling Models</h2>
-          <p class="model-modal-sub">All 7 Upscayl NCNN GPU models — pick sharpness vs. speed &amp; constraints</p>
-        </div>
-        <div class="model-modal-actions">
-          <div class="opt-item tta-modal-pill" title="Averages 8 rotated/flipped GPU passes to kill micro-artifacts (5–8× slower)">
-            <span class="opt-key">TTA 8×</span>
-            <div class="seg-group" data-group="ttaMode">
-              <button type="button" class="seg-btn active" data-val="off">Off</button>
-              <button type="button" class="seg-btn" data-val="on">On (5–8× slower)</button>
-            </div>
-          </div>
-          <button type="button" class="icon-btn" id="btnCloseModelModal" aria-label="Close models">
-            <span class="material-symbols-rounded">close</span>
-          </button>
+  <!-- Anchored Morphing Model Context Menu -->
+  <div class="model-popover-layer hidden" id="modelModal">
+    <div class="model-popover" id="modelPopoverCard" role="dialog" aria-modal="true" aria-label="AI Upscaling Models">
+      <div class="model-popover-head">
+        <span class="model-popover-title">AI Model</span>
+        <div class="seg-group model-popover-tta" data-group="ttaMode" title="Averages 8 passes for cleaner text (5–8× slower)">
+          <button type="button" class="seg-btn active" data-val="off">1×</button>
+          <button type="button" class="seg-btn" data-val="on">8× TTA</button>
         </div>
       </div>
-      <div class="model-modal-grid" id="modelModalList"></div>
+      <div class="model-popover-list" id="modelModalList"></div>
     </div>
   </div>
 
