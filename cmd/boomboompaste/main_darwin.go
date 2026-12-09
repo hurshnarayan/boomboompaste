@@ -32,7 +32,7 @@ func setupLogFile() {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return
 	}
-	logPath := filepath.Join(logDir, "BoomBoomPaste.log")
+	logPath := filepath.Join(logDir, "Sizzie.log")
 	if info, err := os.Stat(logPath); err == nil && info.Size() > 1024*1024 {
 		_ = os.Remove(logPath)
 	}
@@ -64,12 +64,12 @@ func (b *macWindowBridge) Eval(js string)                 { b.wv.Eval(js) }
 
 func main() {
 	setupLogFile()
-	log.Printf("BoomBoomPaste starting (pid=%d)", os.Getpid())
+	log.Printf("Sizzie starting (pid=%d)", os.Getpid())
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic in main: %v", r)
 		}
-		log.Printf("BoomBoomPaste exiting (pid=%d)", os.Getpid())
+		log.Printf("Sizzie exiting (pid=%d)", os.Getpid())
 	}()
 
 	backend, err := app.NewApp(ui.Assets)
@@ -82,7 +82,7 @@ func main() {
 	const canvasH = 400
 
 	var win *winui.WebViewWindow
-	win = winui.NewNotchWebView("BoomBoomPaste", canvasW, canvasH, func(id uint64, name string, argsJSON string) {
+	win = winui.NewNotchWebView("Sizzie", canvasW, canvasH, func(id uint64, name string, argsJSON string) {
 		handleInvoke(win, backend, id, name, argsJSON)
 	})
 

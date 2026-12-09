@@ -104,12 +104,12 @@ func defaultAppSettings(outDir string) AppSettings {
 
 func defaultConfigDir() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		return filepath.Join(local, "BoomBoomPaste")
+		return filepath.Join(local, "Sizzie")
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		return filepath.Join(cfgDir, "BoomBoomPaste")
+		return filepath.Join(cfgDir, "Sizzie")
 	}
-	return filepath.Join(os.TempDir(), "BoomBoomPaste")
+	return filepath.Join(os.TempDir(), "Sizzie")
 }
 
 func (a *App) stateFilePath() string {
@@ -215,7 +215,7 @@ func (a *App) SendAuthCode(rawEmail string) (AuthSendResult, error) {
 	}, nil
 }
 
-// VerifyAuthCode verifies the 6-digit OTP and signs the local user into BoomBoomPaste.
+// VerifyAuthCode verifies the 6-digit OTP and signs the local user into Sizzie.
 func (a *App) VerifyAuthCode(rawEmail string, rawCode string) (AccountState, error) {
 	email := strings.TrimSpace(strings.ToLower(rawEmail))
 	code := strings.ReplaceAll(strings.TrimSpace(rawCode), " ", "")
@@ -251,12 +251,12 @@ func (a *App) VerifyAuthCode(rawEmail string, rawCode string) (AccountState, err
 	return a.account, nil
 }
 
-// ActivateLicense validates and stores a BoomBoomPaste license key locally.
+// ActivateLicense validates and stores a Sizzie license key locally.
 func (a *App) ActivateLicense(rawKey string) (AccountState, error) {
 	key := strings.ToUpper(strings.TrimSpace(rawKey))
 	cleaned := strings.ReplaceAll(strings.ReplaceAll(key, "-", ""), " ", "")
 	if len(cleaned) < 8 {
-		return AccountState{}, errors.New("enter a valid license key (e.g. BBP-XXXX-XXXX)")
+		return AccountState{}, errors.New("enter a valid license key (e.g. SIZ-XXXX-XXXX)")
 	}
 
 	plan := "pro"
@@ -405,7 +405,7 @@ func displayNameFromEmail(email string) string {
 func maskLicenseKey(key string) string {
 	clean := strings.ReplaceAll(strings.TrimSpace(key), " ", "")
 	if len(clean) <= 8 {
-		return "BBP-••••-" + clean
+		return "SIZ-••••-" + clean
 	}
 	prefix := clean[:3]
 	if idx := strings.IndexByte(clean, '-'); idx > 0 && idx <= 6 {
