@@ -2349,18 +2349,18 @@ html:not(.platform-mac) .notch-card.expanded {
   height: 24px;
   padding: 0 8px 0 7px;
   border-radius: 999px;
-  border: 1px solid rgba(147, 197, 253, 0.28);
-  background: rgba(108, 152, 248, 0.12);
-  color: #E2EDFF;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 255, 255, 0.86);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.16s ease;
 }
 
 .model-trigger-btn:hover {
-  background: rgba(108, 152, 248, 0.22);
-  border-color: rgba(147, 197, 253, 0.48);
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.16);
   color: #FFFFFF;
 }
 
@@ -2370,32 +2370,36 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .model-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #9EC1FF 0%, #60A5FA 100%);
-  box-shadow: 0 0 6px rgba(96, 165, 250, 0.65);
+  background: rgba(255, 255, 255, 0.65);
   flex-shrink: 0;
 }
 
-/* Studio Sidebar AI Engine Card */
+/* Studio Sidebar AI Engine Trigger — neutral, borderless/subtle */
 .sidebar-model-card {
   width: 100%;
   padding: 7px 9px;
   border-radius: 10px;
-  border: 1px solid rgba(147, 197, 253, 0.22);
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.10) 0%, rgba(108, 152, 248, 0.05) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.035);
   display: flex;
   flex-direction: column;
   gap: 3px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.16s ease;
 }
 
 .sidebar-model-card:hover {
-  border-color: rgba(147, 197, 253, 0.44);
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.16) 0%, rgba(108, 152, 248, 0.09) 100%);
+  border-color: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.is-morph-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
 }
 
 .sidebar-model-top {
@@ -2416,11 +2420,8 @@ html:not(.platform-mac) .notch-card.expanded {
 
 .sidebar-model-badge {
   font-size: 9.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(147, 197, 253, 0.18);
-  color: #BFDBFE;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.48);
   flex-shrink: 0;
 }
 
@@ -2452,7 +2453,7 @@ html:not(.platform-mac) .notch-card.expanded {
   font-size: 10.5px;
 }
 
-/* Anchored Morphing Model Context Menu */
+/* Fluid Morphing Frosted Model Popover */
 .model-popover-layer {
   position: fixed;
   inset: 0;
@@ -2462,60 +2463,61 @@ html:not(.platform-mac) .notch-card.expanded {
 
 .model-popover {
   position: fixed;
-  width: 266px;
-  max-height: 336px;
-  background: rgba(28, 30, 34, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: 16px;
-  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.58);
-  backdrop-filter: blur(26px) saturate(1.25);
-  -webkit-backdrop-filter: blur(26px) saturate(1.25);
+  background: rgba(24, 26, 30, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 18px;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(36px) saturate(1.45);
+  -webkit-backdrop-filter: blur(36px) saturate(1.45);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  opacity: 0;
-  transform: scale(0.84) translateY(-4px);
-  filter: blur(4px);
   transition:
-    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 180ms ease;
-}
-
-.model-popover.is-open {
-  opacity: 1;
-  transform: scale(1) translateY(0);
-  filter: blur(0);
+    left 290ms cubic-bezier(0.16, 1, 0.3, 1),
+    top 290ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 290ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 290ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-radius 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
 }
 
 .model-popover-head {
-  padding: 9px 11px 8px;
+  padding: 9px 12px 7px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.065);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
+  transition: opacity 150ms ease 40ms;
+}
+
+.model-popover.is-morphing-closed .model-popover-head,
+.model-popover.is-morphing-closed .model-popover-list {
+  opacity: 0;
+  transition: opacity 80ms ease;
 }
 
 .model-popover-title {
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.64);
 }
 
 .model-popover-tta .seg-btn {
-  padding: 2.5px 7px;
+  padding: 2px 7px;
   font-size: 10px;
 }
 
 .model-popover-list {
-  padding: 5px;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 6px 6px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  transition: opacity 170ms ease 50ms;
 }
 
 .model-popover-list::-webkit-scrollbar {
@@ -2535,23 +2537,23 @@ html:not(.platform-mac) .notch-card.expanded {
   width: 100%;
   border: none;
   background: transparent;
-  border-radius: 10px;
-  padding: 7px 9px;
+  border-radius: 9px;
+  padding: 6px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition: background 0.14s ease;
+}
+
+.model-popover-row + .model-popover-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.045);
 }
 
 .model-popover-row:hover {
-  background: rgba(255, 255, 255, 0.075);
-}
-
-.model-popover-row.active {
-  background: rgba(255, 255, 255, 0.095);
+  background: rgba(255, 255, 255, 0.065);
 }
 
 .model-row-text {
@@ -2572,7 +2574,7 @@ html:not(.platform-mac) .notch-card.expanded {
 
 .model-row-sub {
   font-size: 10px;
-  color: var(--text-secondary);
+  color: rgba(255, 255, 255, 0.50);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2587,17 +2589,14 @@ html:not(.platform-mac) .notch-card.expanded {
 
 .model-row-badge {
   font-size: 9.5px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(255, 255, 255, 0.72);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.44);
   white-space: nowrap;
 }
 
 .model-row-check {
   font-size: 14px;
-  color: rgba(255, 255, 255, 0.92);
+  color: rgba(255, 255, 255, 0.94);
 }
 
 /* ============================================================
