@@ -504,12 +504,9 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .icon-btn {
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.64);
   width: 26px;
   height: 26px;
   border-radius: 999px;
@@ -587,11 +584,8 @@ html:not(.platform-mac) .notch-card.expanded {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.085);
   border-radius: 999px;
   padding: 4px 5px 4px 16px;
   min-height: 36px;
@@ -1308,11 +1302,8 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .action-pill {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: var(--surface-pill);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   color: var(--text-secondary);
   border-radius: 999px;
   padding: 6px 13px;
@@ -1419,9 +1410,8 @@ html:not(.platform-mac) .notch-card.expanded {
 .seg-group {
   display: inline-flex;
   gap: 2px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.055);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   padding: 2.5px;
   border-radius: 999px;
 }
@@ -1509,14 +1499,11 @@ html:not(.platform-mac) .notch-card.expanded {
 
 .corner-chip {
   height: 26px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(255, 255, 255, 0.055);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 500;
   display: inline-flex;
@@ -1592,8 +1579,8 @@ html:not(.platform-mac) .notch-card.expanded {
   height: 44px;
   flex-shrink: 0;
   padding: 0 16px;
-  background: linear-gradient(180deg, rgba(11, 14, 20, 0.96) 0%, rgba(13, 17, 24, 0.92) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: #08090C;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1628,8 +1615,8 @@ html:not(.platform-mac) .notch-card.expanded {
   position: relative;
   width: 204px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, #101319 0%, #0E1117 100%);
-  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  background: #131417;
+  border-right: 1px solid rgba(255, 255, 255, 0.065);
   overflow: hidden;
   cursor: default;
 }
@@ -1757,9 +1744,8 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .nav-pill.active {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.045) 100%);
+  background: rgba(255, 255, 255, 0.075);
   border-color: transparent;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: #FFFFFF;
 }
 
@@ -1791,9 +1777,8 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .sidebar-preset-btn.active {
-  background: rgba(255, 255, 255, 0.075);
+  background: rgba(255, 255, 255, 0.08);
   border-color: transparent;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   color: #FFFFFF;
   font-weight: 500;
 }
@@ -1818,12 +1803,9 @@ html:not(.platform-mac) .notch-card.expanded {
   display: flex;
   flex-direction: column;
   padding: 16px 22px;
-  background-color: #13161D;
-  background-image:
-    radial-gradient(ellipse 95% 60% at 62% -10%, rgba(96, 165, 250, 0.085) 0%, transparent 66%),
-    radial-gradient(ellipse 65% 48% at 12% 108%, rgba(56, 189, 248, 0.045) 0%, transparent 62%),
-    radial-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 18px 18px;
+  background-color: #191A1D;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.042) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 
 .studio-pane {
@@ -1883,14 +1865,14 @@ html:not(.platform-mac) .notch-card.expanded {
   position: relative;
   flex: 1;
   min-height: 0;
-  background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(147, 197, 253, 0.032) 0%, rgba(255, 255, 255, 0.014) 70%, transparent 100%);
-  border: 1px solid rgba(255, 255, 255, 0.03);
-  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.018);
+  border: 1px solid rgba(255, 255, 255, 0.035);
+  border-radius: 14px;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 340ms ease, box-shadow 460ms ease, background 240ms ease;
+  transition: border-color 340ms ease, box-shadow 460ms ease;
 }
 
 .studio-empty {
@@ -2399,11 +2381,10 @@ html:not(.platform-mac) .notch-card.expanded {
 /* Studio Sidebar AI Engine Card */
 .sidebar-model-card {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 11px;
-  border: 1px solid rgba(147, 197, 253, 0.11);
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.085) 0%, rgba(56, 189, 248, 0.03) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(147, 197, 253, 0.22);
+  background: linear-gradient(180deg, rgba(147, 197, 253, 0.10) 0%, rgba(108, 152, 248, 0.05) 100%);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -3105,12 +3086,9 @@ html:not(.platform-mac) .notch-card.expanded {
   height: 28px;
   padding: 0 13px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.035) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(16px) saturate(1.3);
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
@@ -3119,11 +3097,11 @@ html:not(.platform-mac) .notch-card.expanded {
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 
 .glass-pill:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.06) 100%);
+  background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.16);
   color: #FFFFFF;
 }
@@ -3136,9 +3114,8 @@ html:not(.platform-mac) .notch-card.expanded {
   height: 28px;
   padding: 0 13px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 118, 124, 0.42);
-  background: linear-gradient(180deg, rgba(255, 118, 124, 0.28) 0%, rgba(239, 68, 68, 0.18) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 200, 200, 0.24), 0 2px 8px rgba(239, 68, 68, 0.20);
+  border: 1px solid rgba(255, 118, 124, 0.35);
+  background: rgba(239, 68, 68, 0.18);
   color: #FFD6D8;
   font-size: 12px;
   font-weight: 600;
@@ -3155,9 +3132,8 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .glass-surface {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.025) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 /* Bottom-left Account & Settings dock — seamless, borderless */
@@ -3199,9 +3175,9 @@ html:not(.platform-mac) .notch-card.expanded {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.25) 0%, rgba(59, 130, 246, 0.18) 100%);
-  border: 1px solid rgba(147, 197, 253, 0.28);
-  color: #DCEBFF;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.82);
   font-size: 10.5px;
   font-weight: 700;
 }
@@ -3387,11 +3363,8 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .glass-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.036) 0%, rgba(255, 255, 255, 0.016) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.048);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.055);
 }
 
 .settings-card-grouped {
@@ -3655,11 +3628,9 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .glass-popover {
-  background: linear-gradient(180deg, rgba(44, 46, 54, 0.85) 0%, rgba(28, 30, 36, 0.88) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 24px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: #23252A;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
 }
 
 .settings-confirm-actions {
@@ -3694,13 +3665,12 @@ html:not(.platform-mac) .notch-card.expanded {
   height: 24px;
   padding: 0 9px;
   border-radius: 7px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.88);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 /* ============================================================
@@ -3729,14 +3699,10 @@ html:not(.platform-mac) .notch-card.expanded {
   width: 344px;
   min-height: 368px;
   padding: 36px 28px 26px;
-  border-radius: 24px;
-  background: linear-gradient(180deg, rgba(40, 42, 48, 0.90) 0%, rgba(22, 24, 29, 0.94) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    0 28px 72px rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(28px) saturate(1.35);
-  -webkit-backdrop-filter: blur(28px) saturate(1.35);
+  border-radius: 22px;
+  background: #202226;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -3909,10 +3875,9 @@ html:not(.platform-mac) .notch-card.expanded {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 28px rgba(59, 130, 246, 0.18);
-  color: #CFE2FF;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .auth-loader-orb .material-symbols-rounded {
@@ -3925,8 +3890,8 @@ html:not(.platform-mac) .notch-card.expanded {
   inset: -4px;
   border-radius: 999px;
   border: 2px solid transparent;
-  border-top-color: #9EC1FF;
-  border-right-color: rgba(158, 193, 255, 0.45);
+  border-top-color: rgba(255, 255, 255, 0.72);
+  border-right-color: rgba(255, 255, 255, 0.28);
   animation: authSpin 0.85s linear infinite;
 }
 
