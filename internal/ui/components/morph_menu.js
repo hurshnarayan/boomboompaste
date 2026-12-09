@@ -9,7 +9,7 @@
     listEl,
     boundsEl = null,
     width = 248,
-    hoverCloseDelayMs = 95,
+    hoverCloseDelayMs = 0,
     onOpenChange = null,
   }) {
     let openState = false;
