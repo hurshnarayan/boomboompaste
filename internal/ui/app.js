@@ -2949,68 +2949,87 @@ function syncOverlayInteractive() {
   }
 }
 
-function positionModelPopover(anchorEl) {
-  const card = el.modelPopoverCard;
-  if (!card) return;
-  const trigger = anchorEl || (state.studioMode ? el.btnModelStudio : el.btnModelCompact);
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const popW = 266;
-  const maxH = Math.min(336, vh - 16);
-  card.style.maxHeight = `${maxH}px`;
-
-  if (!trigger) {
-    card.style.left = `${Math.max(8, (vw - popW) / 2)}px`;
-    card.style.top = "48px";
-    card.style.transformOrigin = "top center";
-    return;
-  }
-
-  const r = trigger.getBoundingClientRect();
-  let left;
-  let top;
-  let origin;
-
-  if (state.studioMode && r.right + 8 + popW <= vw - 8) {
-    left = r.right + 8;
-    top = Math.max(10, Math.min(r.top - 8, vh - maxH - 10));
-    origin = "top left";
-  } else {
-    left = Math.max(10, Math.min(r.left, vw - popW - 10));
-    if (r.bottom + 6 + Math.min(maxH, 240) <= vh - 8) {
-      top = r.bottom + 6;
-      origin = "top left";
-    } else {
-      top = Math.max(8, vh - maxH - 8);
-      origin = "bottom left";
-    }
-  }
-
-  card.style.left = `${Math.round(left)}px`;
-  card.style.top = `${Math.round(top)}px`;
-  card.style.transformOrigin = origin;
-}
+let activeModelAnchor = null;
+let modelCloseTimer = null;
 
 function openModelModal(open, anchorEl) {
   const next = !!open;
   if (next && state.guideOpen) {
     openGuide(false);
   }
+  const card = el.modelPopoverCard;
+  if (!el.modelModal || !card) return;
+
+  if (modelCloseTimer) {
+    clearTimeout(modelCloseTimer);
+    modelCloseTimer = null;
+  }
+
+  const trigger = anchorEl || activeModelAnchor || (state.studioMode ? el.btnModelStudio : el.btnModelCompact);
   state.modelModalOpen = next;
-  if (!el.modelModal) return;
 
   if (next) {
+    if (activeModelAnchor) activeModelAnchor.classList.remove("is-morph-hidden");
+    activeModelAnchor = trigger || null;
     renderModelModalList();
     el.modelModal.classList.remove("hidden");
-    positionModelPopover(anchorEl);
-    if (el.modelPopoverCard) {
-      el.modelPopoverCard.classList.remove("is-open");
-      void el.modelPopoverCard.offsetWidth;
-      el.modelPopoverCard.classList.add("is-open");
-    }
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const popW = 248;
+
+    // Measure full natural height cleanly (fits all 7 models without clipping)
+    card.style.transition = "none";
+    card.style.width = `${popW}px`;
+    card.style.height = "auto";
+    const naturalH = Math.min(card.scrollHeight || 352, vh - 18);
+
+    const r = trigger ? trigger.getBoundingClientRect() : { left: (vw - popW) / 2, top: 48, width: popW, height: 34 };
+    const startRadius = trigger && trigger.classList.contains("model-trigger-btn") ? "999px" : "10px";
+    const targetLeft = Math.max(10, Math.min(r.left, vw - popW - 10));
+    const targetTop = Math.max(10, Math.min(r.top, vh - naturalH - 10));
+
+    // Start directly inside the button's exact rect
+    card.classList.add("is-morphing-closed");
+    card.style.left = `${Math.round(r.left)}px`;
+    card.style.top = `${Math.round(r.top)}px`;
+    card.style.width = `${Math.round(r.width)}px`;
+    card.style.height = `${Math.round(r.height)}px`;
+    card.style.borderRadius = startRadius;
+    card.style.opacity = "0.75";
+    void card.offsetWidth;
+
+    card.style.transition = "";
+    requestAnimationFrame(() => {
+      if (trigger) trigger.classList.add("is-morph-hidden");
+      card.classList.remove("is-morphing-closed");
+      card.style.left = `${Math.round(targetLeft)}px`;
+      card.style.top = `${Math.round(targetTop)}px`;
+      card.style.width = `${popW}px`;
+      card.style.height = `${naturalH}px`;
+      card.style.borderRadius = "18px";
+      card.style.opacity = "1";
+    });
   } else {
-    if (el.modelPopoverCard) el.modelPopoverCard.classList.remove("is-open");
-    el.modelModal.classList.add("hidden");
+    const r = activeModelAnchor ? activeModelAnchor.getBoundingClientRect() : null;
+    if (activeModelAnchor) activeModelAnchor.classList.remove("is-morph-hidden");
+    if (r && r.width > 0) {
+      const endRadius = activeModelAnchor.classList.contains("model-trigger-btn") ? "999px" : "10px";
+      card.classList.add("is-morphing-closed");
+      card.style.left = `${Math.round(r.left)}px`;
+      card.style.top = `${Math.round(r.top)}px`;
+      card.style.width = `${Math.round(r.width)}px`;
+      card.style.height = `${Math.round(r.height)}px`;
+      card.style.borderRadius = endRadius;
+      card.style.opacity = "0";
+      modelCloseTimer = setTimeout(() => {
+        el.modelModal.classList.add("hidden");
+        activeModelAnchor = null;
+      }, 210);
+    } else {
+      el.modelModal.classList.add("hidden");
+      activeModelAnchor = null;
+    }
   }
   syncOverlayInteractive();
 }
