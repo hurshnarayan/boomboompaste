@@ -61,7 +61,7 @@
           </div>
 
           <div class="top-right">
-            <button type="button" class="icon-btn guide-shine-btn" id="btnGuideCompact" title="Explain every option &amp; AI model constraints" aria-label="Explain options">
+            <button type="button" class="icon-btn" id="btnGuideCompact" title="Explain every option &amp; AI model constraints" aria-label="Explain options">
               <span class="material-symbols-rounded">help</span>
             </button>
             <button class="icon-btn" id="btnOptions" title="Options" aria-label="Options">
@@ -290,20 +290,20 @@
           </div>
 
           <div class="studio-topbar-right">
-            <button type="button" class="glossy-pill-btn studio-upgrade-pill" id="btnTopUpgrade" title="Upgrade to Pro or manage billing">Upgrade</button>
             <button type="button" class="icon-btn glass-btn" id="btnTopSettings" title="Account &amp; Settings" aria-label="Settings">
               <span class="material-symbols-rounded">settings</span>
-            </button>
-            <button type="button" class="icon-btn guide-shine-btn" id="btnGuideStudio" title="Explain every option &amp; AI model constraints" aria-label="Explain options">
-              <span class="material-symbols-rounded">help</span>
             </button>
             <button type="button" class="icon-btn" id="btnStudioSound" title="Sound on — click to mute" aria-label="Toggle sound">
               <span class="material-symbols-rounded" id="studioSoundIcon">volume_up</span>
             </button>
-            <button type="button" class="glossy-pill-btn studio-compact-pill" id="btnCollapse" title="Back to compact notch" aria-label="Compact notch">
+            <button type="button" class="icon-btn" id="btnGuideStudio" title="Explain every option &amp; AI model constraints" aria-label="Explain options">
+              <span class="material-symbols-rounded">help</span>
+            </button>
+            <button type="button" class="studio-compact-pill" id="btnCollapse" title="Back to compact notch" aria-label="Compact notch">
               <span class="material-symbols-rounded">close_fullscreen</span>
               <span>Compact</span>
             </button>
+            <button type="button" class="glossy-pill-btn studio-upgrade-pill" id="btnTopUpgrade" title="Upgrade to Pro or manage billing">Upgrade</button>
             <button type="button" class="icon-btn close-btn" id="btnStudioQuit" title="Quit Sizzie" aria-label="Quit">
               <span class="material-symbols-rounded">close</span>
             </button>
@@ -810,7 +810,9 @@
                         <span class="settings-price-unit" id="billPlanCycle">/forever</span>
                       </div>
                     </div>
+                  </div>
 
+                  <div class="settings-card glass-card settings-card-grouped settings-billing-alert">
                     <div class="settings-row settings-row-col">
                       <div class="settings-billing-action-row">
                         <div>
