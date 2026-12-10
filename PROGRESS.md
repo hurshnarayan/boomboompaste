@@ -22,8 +22,8 @@ Source of truth for work state. Update BEFORE editing and AFTER each step
 
 - 2026-12-10 — Project memory setup: created QWEN.md, PROGRESS.md,
   DECISIONS.md; replaced GEMINI.md's stale `web-ui` branch rule with the
-  ask-before-branch-switch rule. No app code changed. Committed on
-  settings-billing-auth-ui (no push).
+  ask-before-branch-switch rule. No app code changed. Committed as
+  `7ba464a` on settings-billing-auth-ui (no push).
 - Branch history (newest first, from `git log`):
   - `40f1fa9` 2026-12-09 ui: keep context menu open on hover-out until click or dismiss
   - `fc9abbb` 2026-12-09 ui: hide scrollbars globally across desktop app
