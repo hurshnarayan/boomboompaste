@@ -78,6 +78,10 @@ Progress log:
   cp -R dist/Sizzie.app ~/Applications/Sizzie.app`, `pkill -x Sizzie`,
   `open ~/Applications/Sizzie.app` → launched.
 
+- **Committed (2026-12-11):** `c6a0b43` — `ui: glass-ocean overhaul of
+  the expanded studio workspace` on `settings-billing-auth-ui` (not
+  pushed).
+
 Next step: step 7 — user visual verification of the glass-ocean pass in
 the expanded studio view (hover buttons, chips, nav pills, model card,
 context-menu rows, result-bar action pills).
