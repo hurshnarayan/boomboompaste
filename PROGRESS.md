@@ -44,11 +44,15 @@ references remain). `just build` OK (binary 19:55), redeployed to
 `~/Applications/Sizzie.app`, app restarted (PID 55062). Awaiting user
 eyeball.
 
-Next step: user visual check of top bar (CTA color, nav order, plain ?).
+User visually checked and asked to commit. Committed as `3cc6856` on
+settings-billing-auth-ui (no push) — includes the billing restyle too,
+since both tasks share `index.html`/`styles.css`. Task complete.
+
+Next step: none — awaiting next user request.
 
 ---
 
-### Previous task (pending visual sign-off)
+### Previous task (done — committed in `3cc6856`)
 
 **Billing page restyle: clean, proportionate, ocean-calm spacing** (planned
 2026-12-10; plan refined 2026-12-10 after the reference image became visible
@@ -265,6 +269,9 @@ and verify all three tabs.
 
 ## Done recently
 
+- 2026-12-10 — Billing pane restyle + top-bar polish (solid-glass CTA,
+  intuitive nav order, plain help button) committed as `3cc6856` on
+  settings-billing-auth-ui (no push).
 - 2026-12-10 — Project memory setup: created QWEN.md, PROGRESS.md,
   DECISIONS.md; replaced GEMINI.md's stale `web-ui` branch rule with the
   ask-before-branch-switch rule. No app code changed. Committed as
