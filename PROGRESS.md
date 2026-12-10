@@ -45,8 +45,10 @@ references remain). `just build` OK (binary 19:55), redeployed to
 eyeball.
 
 User visually checked and asked to commit. Committed as `3cc6856` on
-settings-billing-auth-ui (no push) — includes the billing restyle too,
-since both tasks share `index.html`/`styles.css`. Task complete.
+settings-billing-auth-ui; user then asked to push — branch pushed to
+origin 2026-12-10 (`40f1fa9..d296a48`, upstream tracking set) — includes
+the billing restyle too, since both tasks share `index.html`/`styles.css`.
+Task complete.
 
 Next step: none — awaiting next user request.
 
@@ -270,12 +272,13 @@ and verify all three tabs.
 ## Done recently
 
 - 2026-12-10 — Billing pane restyle + top-bar polish (solid-glass CTA,
-  intuitive nav order, plain help button) committed as `3cc6856` on
-  settings-billing-auth-ui (no push).
+  intuitive nav order, plain help button) committed as `3cc6856` and
+  pushed to origin (`40f1fa9..d296a48`) on settings-billing-auth-ui.
 - 2026-12-10 — Project memory setup: created QWEN.md, PROGRESS.md,
   DECISIONS.md; replaced GEMINI.md's stale `web-ui` branch rule with the
   ask-before-branch-switch rule. No app code changed. Committed as
-  `7ba464a` on settings-billing-auth-ui (no push).
+  `7ba464a` on settings-billing-auth-ui; pushed to origin 2026-12-10
+  with the rest of the branch (`40f1fa9..d296a48`).
 - Branch history (newest first, from `git log`):
   - `40f1fa9` 2026-12-09 ui: keep context menu open on hover-out until click or dismiss
   - `fc9abbb` 2026-12-09 ui: hide scrollbars globally across desktop app
