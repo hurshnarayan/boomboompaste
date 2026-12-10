@@ -656,9 +656,13 @@ html:not(.platform-mac) .notch-card.expanded {
 
 /* Glossy HeyClicky pill CTA */
 .glossy-pill-btn {
-  border: none;
-  background: linear-gradient(180deg, #E2EDFF 0%, #9EC1FF 52%, #6C98F8 100%);
-  color: #071226;
+  border: 1px solid rgba(191, 219, 254, 0.55);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.12) 40%, rgba(255, 255, 255, 0.04) 72%, rgba(255, 255, 255, 0.1) 100%),
+    linear-gradient(180deg, rgba(125, 180, 252, 0.92) 0%, rgba(76, 146, 248, 0.88) 52%, rgba(43, 118, 235, 0.92) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  color: rgba(255, 255, 255, 0.96);
   border-radius: 999px;
   height: 26px;
   padding: 0 13px;
@@ -673,8 +677,8 @@ html:not(.platform-mac) .notch-card.expanded {
   white-space: nowrap;
   flex-shrink: 0;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 2px 8px rgba(108, 152, 248, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 6px 20px -10px rgba(43, 134, 255, 0.45);
   transition: transform 0.12s ease, filter 0.15s ease, opacity 0.15s ease;
 }
 
@@ -692,9 +696,9 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .glossy-pill-btn:disabled {
-  opacity: 0.38;
-  filter: grayscale(0.45);
-  box-shadow: none;
+  opacity: 0.45;
+  filter: grayscale(0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
   cursor: default;
   transform: none;
 }
@@ -1622,11 +1626,34 @@ html:not(.platform-mac) .notch-card.expanded {
   gap: 6px;
 }
 
+/* Neutral utility pill (not a CTA) — matches .glass-pill / .icon-btn register */
 .studio-compact-pill {
   height: 25px;
   padding: 0 11px;
   font-size: 11.5px;
+  font-weight: 500;
   gap: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.studio-compact-pill:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+}
+
+.studio-compact-pill:active {
+  transform: scale(0.96);
 }
 
 .studio-compact-pill .material-symbols-rounded {
@@ -2328,46 +2355,8 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 /* ============================================================
-   Shining ? Help Button, Rich Model Picker, Annotation Guide
+   Rich Model Picker, Annotation Guide
    ============================================================ */
-.guide-shine-btn {
-  position: relative;
-  overflow: hidden;
-  color: #CFE2FF;
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.22) 0%, rgba(108, 152, 248, 0.14) 100%);
-  border-color: rgba(147, 197, 253, 0.42);
-  animation: guideHalo 2.8s ease-in-out infinite;
-}
-
-.guide-shine-btn::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  background: linear-gradient(115deg, transparent 25%, rgba(255, 255, 255, 0.55) 50%, transparent 75%);
-  transform: translateX(-140%);
-  animation: guideSweep 3.4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-.guide-shine-btn:hover {
-  color: #FFFFFF;
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.34) 0%, rgba(108, 152, 248, 0.24) 100%);
-  border-color: rgba(191, 219, 254, 0.72);
-}
-
-@keyframes guideHalo {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(108, 152, 248, 0.25), 0 0 10px rgba(108, 152, 248, 0.24);
-  }
-  50% {
-    box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.20), 0 0 16px rgba(147, 197, 253, 0.45);
-  }
-}
-
-@keyframes guideSweep {
-  0%, 55% { transform: translateX(-140%); }
-  85%, 100% { transform: translateX(140%); }
-}
 
 /* Compact Options Model Trigger */
 .model-trigger-btn {
@@ -3256,6 +3245,12 @@ html:not(.platform-mac) .notch-card.expanded {
 
 /* Settings Right Pane */
 .settings-pane {
+  --sp-gutter: 26px;
+  --sp-col: 560px;
+  --sp-head-gap: 20px;
+  --sp-label-top: 24px;
+  --sp-label-bottom: 8px;
+  --sp-card-gap: 16px;
   overflow: hidden;
   animation: settingsSubIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -3264,11 +3259,12 @@ html:not(.platform-mac) .notch-card.expanded {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 2px 12px;
+  padding: 4px var(--sp-gutter) 28px;
 }
 
 .settings-subpane {
-  max-width: 100%;
+  max-width: var(--sp-col);
+  margin: 0 auto;
   padding-bottom: 16px;
   animation: settingsSubIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -3284,11 +3280,39 @@ html:not(.platform-mac) .notch-card.expanded {
   }
 }
 
+#settingsTabBilling {
+  animation: none;
+}
+
+#settingsTabBilling > * {
+  animation: settingsSectionIn 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+#settingsTabBilling > *:nth-child(2) { animation-delay: 30ms; }
+#settingsTabBilling > *:nth-child(3) { animation-delay: 60ms; }
+#settingsTabBilling > *:nth-child(4) { animation-delay: 90ms; }
+#settingsTabBilling > *:nth-child(5) { animation-delay: 120ms; }
+#settingsTabBilling > *:nth-child(6) { animation-delay: 150ms; }
+#settingsTabBilling > *:nth-child(7) { animation-delay: 180ms; }
+#settingsTabBilling > *:nth-child(8) { animation-delay: 210ms; }
+#settingsTabBilling > *:nth-child(9) { animation-delay: 240ms; }
+
+@keyframes settingsSectionIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .settings-pane-head {
   display: flex;
   align-items: center;
   gap: 11px;
-  margin-bottom: 16px;
+  margin-bottom: var(--sp-head-gap);
 }
 
 .settings-title {
@@ -3309,18 +3333,26 @@ html:not(.platform-mac) .notch-card.expanded {
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-muted);
-  margin: 14px 2px 7px;
+  margin: var(--sp-label-top) 2px var(--sp-label-bottom);
 }
 
 .settings-card {
-  border-radius: 15px;
-  padding: 15px 18px;
-  margin-bottom: 10px;
+  border-radius: 16px;
+  padding: 16px 20px;
+  margin-bottom: var(--sp-card-gap);
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.028);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(255, 255, 255, 0.026) 42%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
   border: 1px solid rgba(255, 255, 255, 0.055);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.035),
+    0 10px 26px -20px rgba(43, 134, 255, 0.14);
 }
 
 .settings-card-grouped {
@@ -3333,11 +3365,11 @@ html:not(.platform-mac) .notch-card.expanded {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 13px 18px;
+  padding: 16px 20px;
 }
 
 .settings-card-grouped > .settings-row + .settings-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.045);
+  border-top: 1px solid rgba(255, 255, 255, 0.032);
 }
 
 .settings-row-btn,
@@ -3361,7 +3393,7 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .settings-row-btn-inner {
-  padding: 12px 16px;
+  padding: 16px 20px;
 }
 
 #rowAccDelete {
@@ -3444,24 +3476,24 @@ html:not(.platform-mac) .notch-card.expanded {
 .settings-cta-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 10px;
+  margin-top: 8px;
   flex-wrap: wrap;
 }
 
 .settings-lg-pill {
-  height: 30px;
-  padding: 0 15px;
+  height: 32px;
+  padding: 0 16px;
   font-size: 12px;
 }
 
 .status-chip {
   display: inline-flex;
   align-items: center;
-  height: 19px;
+  height: 17px;
   padding: 0 7px;
-  border-radius: 6px;
-  font-size: 9.5px;
+  border-radius: 5px;
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -3494,12 +3526,12 @@ html:not(.platform-mac) .notch-card.expanded {
 .settings-price-col {
   display: flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .settings-price-val {
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -3514,7 +3546,7 @@ html:not(.platform-mac) .notch-card.expanded {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
@@ -3608,9 +3640,19 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .invoice-amount {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.invoice-dl-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.invoice-dl-btn .material-symbols-rounded {
+  font-size: 15px;
 }
 
 .glass-kbd {
