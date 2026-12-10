@@ -5,6 +5,87 @@ Source of truth for work state. Update BEFORE editing and AFTER each step
 
 ## Current task
 
+**Glass-ocean studio restyle: seamless expanded workspace** (planned
+2026-12-11)
+
+Goal (user request 2026-12-11): replicate the Settings/Billing/Accounts
+glassy ocean aesthetic (the `.glass-card` treatment) across the expanded
+Fix & Crop studio view:
+1. `.studio-topbar` solid `#08090C` → translucent glass, softer divider
+   (seamless with notch card, no hard bar).
+2. `.studio-sidebar` solid `#131417` → translucent glass.
+3. `.studio-main` `#191A1D` + own dot grid → transparent over the notch
+   base (removes double dots, one continuous water surface).
+4. `.studio-canvas` (the drop zone) → full `.glass-card` treatment.
+5. Glass hover effects (faint top-light gradient + inset light, subtle):
+   `.icon-btn`, `.seg-btn.active`, `.corner-chip`, `.expand-circle-btn`,
+   `.nav-pill` hover/active, `.sidebar-preset-btn` hover/active,
+   `.sidebar-model-card`, `.morph-menu-row:hover`, `.studio-compact-pill`.
+6. Check `index.html` for redundant wrapper divs to flatten.
+Reference: `.glass-card` (~line 3345) — top-light gradient, hairline
+border, inset top light + soft blue-tinted shadow. Keep subtle per
+feedback memory (faint shadows, clean).
+
+Files: `internal/ui/styles.css` (main), `internal/ui/index.html` (only if
+redundant wrappers found).
+
+Plan:
+1. Log task here.
+2. Panel backgrounds (topbar/sidebar/main) → translucent glass.
+3. Canvas drop zone → glass-card treatment (+ drag/processing states
+   checked).
+4. Buttons/chips/nav/model-card/menu-row glass hovers.
+5. Check index.html for redundant divs.
+6. `just build`, deploy `~/Applications/Sizzie.app`, restart, log.
+7. User visual verification.
+
+Progress log:
+- **Step 2 DONE (2026-12-11):** panel backgrounds → glass.
+  `.studio-topbar` `#08090C` → translucent top-light gradient
+  (`rgba(255,255,255,0.032→0.014)`) + `backdrop-filter: blur(22px)
+  saturate(1.25)`, divider softened to `rgba(255,255,255,0.055)`.
+  `.studio-sidebar` `#131417` → same glass gradient (`0.028→0.012`) +
+  blur(22px), divider `0.055`. `.studio-main` opaque `#191A1D` + its own
+  duplicate 16px dot grid → `background: transparent` so the notch base
+  (`--notch-bg` + identical 16px dots) shows through as one continuous
+  surface (removes double dots / boxy seam).
+- **Step 3 DONE (2026-12-11):** `.studio-canvas` drop zone → full
+  `.glass-card` treatment — top-light gradient (`0.045→0.026@42%→0.02`),
+  border `rgba(255,255,255,0.055)`, `box-shadow: inset 0 1px 0
+  rgba(255,255,255,0.035), 0 10px 26px -20px rgba(43,134,255,0.14)`.
+  Kept `border-radius:14px`, `overflow:hidden`, layout. Verified
+  `.studio-canvas.is-processing-img` (line ~1007) is a more-specific rule
+  that overrides `border-color`/`box-shadow` with the `canvasCookGlow`
+  animation, so the processing glow is preserved.
+
+- **Step 4 DONE (2026-12-11):** glass hover recipe applied — faint
+  top-light gradient + `inset 0 1px 0` top light + `box-shadow` added to
+  each transition list: `.expand-circle-btn`, `.corner-chip`,
+  `.studio-compact-pill`, `.nav-pill` (hover+active),
+  `.sidebar-preset-btn` (hover+active), `.sidebar-model-card`,
+  `.morph-menu-row`, `.action-pill` (white `.primary` CTA left solid).
+  `.icon-btn:hover`/`.active` and `.seg-btn.active` already carried the
+  recipe from the settings pass — untouched. `.glass-pill` (settings-only)
+  and `.preset-chip` (compact view only) out of scope. Two ambiguous
+  `old_string` matches (`.expand-circle-btn`, `.studio-compact-pill`
+  transition lines) resolved by matching the full selector block.
+- **Step 5 DONE (2026-12-11):** `index.html` audited — no redundant
+  wrapper divs in studio topbar/nav/canvas; markup already flat. No
+  changes needed.
+
+- **Step 6 DONE (2026-12-11):** `just build` → exit 0 (214M binary,
+  signature replaced). Deployed: `rm -rf ~/Applications/Sizzie.app &&
+  cp -R dist/Sizzie.app ~/Applications/Sizzie.app`, `pkill -x Sizzie`,
+  `open ~/Applications/Sizzie.app` → launched.
+
+Next step: step 7 — user visual verification of the glass-ocean pass in
+the expanded studio view (hover buttons, chips, nav pills, model card,
+context-menu rows, result-bar action pills).
+
+---
+
+### Previous task (done — committed in `3cc6856`)
+
 **Top-bar polish: solid-glass CTA, intuitive nav order, plain help button**
 (planned 2026-12-10)
 
