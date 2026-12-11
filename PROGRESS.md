@@ -40,7 +40,9 @@ Results (2026-12-12):
   killed + relaunched (running, PID 60187). Installed binary now contains
   `SIZZIE_GOOGLE_CLIENT_ID` strings (was 0 matches pre-deploy — confirms
   the old install predated googleauth.go).
-- Task complete for backend scope. No commit (git rules: ask first).
+- Committed (user asked 2026-12-12): `1e30c7b` feat: add browser
+  sign-in flow and Google OAuth backend — 9 files, +981/−11; includes
+  this log. `.qwen/` local config left untracked on purpose.
 
 Next step: none — frontend wiring is deferred to the user. Google sign-in
 is backend-ready; it needs a UI button calling `bbpStartGoogleSignIn` and
