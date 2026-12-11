@@ -1,0 +1,123 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func newTestAccountApp(t *testing.T) *App {
+	t.Helper()
+	cfgDir := t.TempDir()
+	outDir := filepath.Join(cfgDir, "out")
+	a := &App{
+		configDir: cfgDir,
+		account:   defaultAccountState(),
+		settings:  defaultAppSettings(outDir),
+	}
+	return a
+}
+
+func TestEmailAuthLifecycle(t *testing.T) {
+	a := newTestAccountApp(t)
+
+	if _, err := a.SendAuthCode("not-an-email"); err == nil {
+		t.Fatal("expected error for invalid email")
+	}
+
+	res, err := a.SendAuthCode("Harsh.Dev@Example.com")
+	if err != nil {
+		t.Fatalf("SendAuthCode failed: %v", err)
+	}
+	if !res.Sent || res.Email != "harsh.dev@example.com" || len(res.DemoCode) != 6 {
+		t.Fatalf("unexpected SendAuthCode result: %+v", res)
+	}
+
+	if _, err := a.VerifyAuthCode("harsh.dev@example.com", "000000"); err == nil {
+		t.Fatal("expected error for wrong code")
+	}
+
+	acc, err := a.VerifyAuthCode("harsh.dev@example.com", res.DemoCode[:3]+" "+res.DemoCode[3:])
+	if err != nil {
+		t.Fatalf("VerifyAuthCode failed: %v", err)
+	}
+	if !acc.SignedIn || acc.DisplayName != "Harsh Dev" {
+		t.Fatalf("unexpected signed-in account: %+v", acc)
+	}
+
+	// Verify persistence reloads cleanly
+	a2 := &App{configDir: a.configDir}
+	a2.loadPersistedState()
+	if !a2.GetAccountState().SignedIn || a2.GetAccountState().Email != "harsh.dev@example.com" {
+		t.Fatalf("persisted sign-in not restored: %+v", a2.GetAccountState())
+	}
+}
+
+func TestLicenseSignOutAndDelete(t *testing.T) {
+	a := newTestAccountApp(t)
+
+	acc, err := a.ActivateLicense("SIZ-9921-ABCD-7732")
+	if err != nil {
+		t.Fatalf("ActivateLicense failed: %v", err)
+	}
+	if acc.Plan != "pro" || acc.PlanStatus != "active" || acc.SeatsMax != 3 || len(acc.Invoices) != 1 {
+		t.Fatalf("unexpected activated plan: %+v", acc)
+	}
+
+	acc, err = a.SignOut()
+	if err != nil {
+		t.Fatalf("SignOut failed: %v", err)
+	}
+	if acc.SignedIn || acc.Plan != "free" || acc.LicenseKey != "" {
+		t.Fatalf("expected free signed-out state after SignOut, got: %+v", acc)
+	}
+
+	// Create dummy output file and verify DeleteAccountData wipes it + state.json
+	if err := os.MkdirAll(a.settings.OutputDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.settings.OutputDir, "sample.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	acc, err = a.DeleteAccountData()
+	if err != nil {
+		t.Fatalf("DeleteAccountData failed: %v", err)
+	}
+	if acc.Plan != "free" {
+		t.Fatalf("expected free state after delete, got: %+v", acc)
+	}
+	if _, err := os.Stat(a.stateFilePath()); !os.IsNotExist(err) {
+		t.Fatalf("expected state file removed, stat err: %v", err)
+	}
+	if _, err := os.Stat(a.settings.OutputDir); !os.IsNotExist(err) {
+		t.Fatalf("expected output dir removed, stat err: %v", err)
+	}
+}
+
+func TestUpdateSettingsAndExternalURLValidation(t *testing.T) {
+	a := newTestAccountApp(t)
+
+	if _, err := a.UpdateSettings(AppSettings{DefaultRule: "nonsense ???"}); err == nil {
+		t.Fatal("expected error for invalid default rule")
+	}
+
+	cfg, err := a.UpdateSettings(AppSettings{
+		DefaultRule:  "512x512 <=200kb webp",
+		SoundEnabled: "off",
+		AutoCopy:     false,
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings failed: %v", err)
+	}
+	if cfg.DefaultRule != "512x512 <=200kb webp" || cfg.SoundEnabled != "off" || cfg.AutoCopy {
+		t.Fatalf("unexpected saved settings: %+v", cfg)
+	}
+
+	if err := a.OpenExternalURL("javascript:alert(1)"); err == nil {
+		t.Fatal("expected rejection for non-https URL")
+	}
+	if err := a.OpenExternalURL("http://example.com"); err == nil {
+		t.Fatal("expected rejection for plain http URL")
+	}
+}

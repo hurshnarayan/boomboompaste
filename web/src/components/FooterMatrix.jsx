@@ -2,15 +2,12 @@ import { useState } from 'react'
 import { MiniSoundSystem } from './SoundSystems'
 
 const KEYCAP_LETTERS = [
-  { key: 'B', label: 'drop', color: 'cobalt' },
-  { key: 'O', label: 'upscayl', color: 'dark' },
-  { key: 'O', label: 'crop', color: 'dark' },
-  { key: 'M', label: 'fit', color: 'emerald' },
-  { key: 'P', label: 'verify', color: 'dark' },
-  { key: 'A', label: 'copy', color: 'dark' },
-  { key: 'S', label: 'ctrl+v', color: 'amber' },
-  { key: 'T', label: 'exact', color: 'dark' },
-  { key: 'E', label: 'done', color: 'cobalt' },
+  { key: 'S', label: 'drop', color: 'cobalt' },
+  { key: 'I', label: 'upscayl', color: 'dark' },
+  { key: 'Z', label: 'crop', color: 'dark' },
+  { key: 'Z', label: 'fit', color: 'emerald' },
+  { key: 'I', label: 'copy', color: 'amber' },
+  { key: 'E', label: 'paste', color: 'cobalt' },
 ]
 
 export default function FooterMatrix() {
@@ -27,7 +24,7 @@ export default function FooterMatrix() {
       <div className="footer-grid">
         <div className="footer-brand-col">
           <div className="brand-lockup">
-            <span className="brand-word">boomboompaste</span>
+            <span className="brand-word">sizzie</span>
           </div>
           <p className="footer-pitch">
             drop any image, get exactly what the website wants, and it never leaves your computer.
@@ -64,7 +61,7 @@ export default function FooterMatrix() {
           </span>
           <div className="footer-sounds-row">
             <MiniSoundSystem type="drum" title="Snare Drum — click for boom!" />
-            <MiniSoundSystem type="boombox" title="BoomBoom Box — click for beat" />
+            <MiniSoundSystem type="boombox" title="Sizzie Box — click for beat" />
             <MiniSoundSystem type="drumkit" title="Bongos — click for tap!" />
             <MiniSoundSystem type="soundbar" title="Soundbar — click for chime" />
             <MiniSoundSystem type="subwoofer" title="Subwoofer — click for bass" />
@@ -76,7 +73,7 @@ export default function FooterMatrix() {
           )}
         </div>
 
-        <div className="keycap-matrix" role="group" aria-label="Interactive BoomBoomPaste keycaps">
+        <div className="keycap-matrix" role="group" aria-label="Interactive Sizzie keycaps">
           {KEYCAP_LETTERS.map((item, idx) => (
             <button
               type="button"
@@ -92,7 +89,7 @@ export default function FooterMatrix() {
       </div>
 
       <div className="footer-bottom">
-        <span>boomboompaste · windows 11 desktop + web lab</span>
+        <span>sizzie · windows 11 desktop + web lab</span>
         <span>
           <i className="fa-solid fa-lock" /> 0 bytes uploaded · free forever
         </span>

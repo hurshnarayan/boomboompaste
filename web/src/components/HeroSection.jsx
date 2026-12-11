@@ -37,7 +37,7 @@ function renderHeroReelScene({ time }) {
       <div className="reel-bbp-window">
         <div className="reel-bbp-head">
           <span className={`reel-dot ${isProcessing ? 'busy' : 'ready'}`} />
-          <strong>BoomBoomPaste</strong>
+          <strong>Sizzie</strong>
           <span className="reel-head-tag">
             {isProcessing ? 'Upscayl GPU' : isVerified ? 'Copied' : 'Local GPU'}
           </span>
@@ -167,7 +167,7 @@ export default function HeroSection() {
     setDownloadPlatform((prev) => (prev === platform ? '' : platform))
   }
 
-  // Only the 5 BoomBoomPaste mini-reel clips participate in the spotlight bulge
+  // Only the 5 Sizzie mini-reel clips participate in the spotlight bulge
   const reelProps = (id, baseClass) => ({
     className: `${baseClass} spotlight-item ${
       hoveredReel ? (hoveredReel === id ? 'is-bulged' : 'is-dimmed') : ''
@@ -190,7 +190,7 @@ export default function HeroSection() {
       <MiniSoundSystem type="drumkit" className="hero-sound hs-drumkit" title="Neon Bongos — click for beat!" />
       <MiniSoundSystem type="speaker" className="hero-sound hs-speaker" title="Studio Speaker — click for bass" />
       <MiniSoundSystem type="soundbar" className="hero-sound hs-soundbar" title="Vibrant Soundbar — click for chime" />
-      <MiniSoundSystem type="boombox" className="hero-sound hs-boombox" title="BoomBoom Box — click for beat" />
+      <MiniSoundSystem type="boombox" className="hero-sound hs-boombox" title="Sizzie Box — click for beat" />
       <MiniSoundSystem type="subwoofer" className="hero-sound hs-subwoofer" title="Subwoofer — click for sub-bass" />
 
       {/* Floating Mini-Reel Windows — 5 distinct sizes, orientations & unique visuals */}
@@ -345,7 +345,7 @@ export default function HeroSection() {
         <span className="clip-filename">portal-accepted.reel</span>
       </button>
 
-      {/* Colorful Related BoomBoomPaste Desk Artifacts & Stickers (no page-wide bulge) */}
+      {/* Colorful Related Sizzie Desk Artifacts & Stickers (no page-wide bulge) */}
       <div className={`hero-sticker sticker-tag-blue ${hoveredReel ? 'sticker-dimmed' : ''}`}>
         <span>HELLO MY RULE IS</span>
         <strong>passport 50kb</strong>
@@ -391,7 +391,7 @@ export default function HeroSection() {
 
       {/* Centered Hero Wordmark & CTAs */}
       <div className={`hero-core ${hoveredReel ? 'core-dimmed' : ''}`}>
-        <h1 className="hero-title">boomboompaste</h1>
+        <h1 className="hero-title">sizzie</h1>
         <p className="hero-subtitle">
           drop any image, get exactly what the website wants, and it never leaves your computer.
         </p>
@@ -436,7 +436,7 @@ export default function HeroSection() {
               ) : (
                 <>
                   windows build: run <code>just build</code> &amp; <code>just run</code> to launch{' '}
-                  <code>BoomBoomPaste.exe</code> locally.
+                  <code>Sizzie.exe</code> locally.
                 </>
               )}
             </span>
@@ -447,7 +447,7 @@ export default function HeroSection() {
       {/* Centerpiece Interactive Video Showcase (no hover bulge) */}
       <div className="hero-centerpiece-reel" id="showreel">
         <InteractiveVideoPlayer
-          title="BoomBoomPaste — Drop. Fix. Paste"
+          title="Sizzie — Drop. Fix. Paste"
           duration={14}
           wallpaper="cobalt"
           aspect="cinema"

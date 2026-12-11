@@ -273,12 +273,12 @@ func (w *progressWriter) Write(p []byte) (int, error) {
 
 func appRuntimeDir() string {
 	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
-		return filepath.Join(localAppData, "BoomBoomPaste", "runtime")
+		return filepath.Join(localAppData, "Sizzie", "runtime")
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		return filepath.Join(cfgDir, "BoomBoomPaste", "runtime")
+		return filepath.Join(cfgDir, "Sizzie", "runtime")
 	}
-	return filepath.Join(os.TempDir(), "BoomBoomPaste", "runtime")
+	return filepath.Join(os.TempDir(), "Sizzie", "runtime")
 }
 
 func extractIfChanged(fsys fs.FS, srcPath string, dstPath string) error {

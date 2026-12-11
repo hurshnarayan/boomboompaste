@@ -32,7 +32,7 @@ func setupLogFile() {
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return
 	}
-	logPath := filepath.Join(logDir, "BoomBoomPaste.log")
+	logPath := filepath.Join(logDir, "Sizzie.log")
 	if info, err := os.Stat(logPath); err == nil && info.Size() > 1024*1024 {
 		_ = os.Remove(logPath)
 	}
@@ -59,16 +59,17 @@ func (b *macWindowBridge) SetPinned(pinned bool)          { b.notch.SetPinned(pi
 func (b *macWindowBridge) SetLocked(locked bool)          { b.notch.SetLocked(locked) }
 func (b *macWindowBridge) SetExpanded(open bool)          { b.notch.SetExpanded(open) }
 func (b *macWindowBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
+func (b *macWindowBridge) SetArcZone(w int, h int)             { b.notch.SetArcZone(w, h) }
 func (b *macWindowBridge) Eval(js string)                 { b.wv.Eval(js) }
 
 func main() {
 	setupLogFile()
-	log.Printf("BoomBoomPaste starting (pid=%d)", os.Getpid())
+	log.Printf("Sizzie starting (pid=%d)", os.Getpid())
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic in main: %v", r)
 		}
-		log.Printf("BoomBoomPaste exiting (pid=%d)", os.Getpid())
+		log.Printf("Sizzie exiting (pid=%d)", os.Getpid())
 	}()
 
 	backend, err := app.NewApp(ui.Assets)
@@ -81,7 +82,7 @@ func main() {
 	const canvasH = 400
 
 	var win *winui.WebViewWindow
-	win = winui.NewNotchWebView("BoomBoomPaste", canvasW, canvasH, func(id uint64, name string, argsJSON string) {
+	win = winui.NewNotchWebView("Sizzie", canvasW, canvasH, func(id uint64, name string, argsJSON string) {
 		handleInvoke(win, backend, id, name, argsJSON)
 	})
 
@@ -171,6 +172,9 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			}
 		}
 		return nil, a.StartProcess(req)
+	case "bbpCancelProcess":
+		a.CancelProcess()
+		return nil, nil
 	case "bbpPostCrop":
 		var req app.PostCropInput
 		if len(raw) > 0 {
@@ -219,6 +223,90 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 		return a.SaveAs()
 	case "bbpRevealOutput":
 		return nil, a.RevealOutput()
+	case "bbpGetBatch":
+		return a.GetBatch(), nil
+	case "bbpPickBatchFiles":
+		var opts app.ProcessInput
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &opts)
+		}
+		return a.PickBatchFiles(opts)
+	case "bbpAddBatchFiles":
+		var files []app.BatchFileInput
+		var opts app.ProcessInput
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &files)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &opts)
+		}
+		return a.AddBatchFiles(files, opts)
+	case "bbpRerunBatchJob":
+		var jobID string
+		var opts app.ProcessInput
+		var nextVar bool
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &opts)
+		}
+		if len(raw) > 2 {
+			_ = json.Unmarshal(raw[2], &nextVar)
+		}
+		return a.RerunBatchJob(jobID, opts, nextVar)
+	case "bbpApplyRuleToBatch":
+		var opts app.ProcessInput
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &opts)
+		}
+		return a.ApplyRuleToBatch(opts), nil
+	case "bbpSelectBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return a.SelectBatchJob(jobID), nil
+	case "bbpRemoveBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return a.RemoveBatchJob(jobID), nil
+	case "bbpClearBatchDone":
+		return a.ClearBatchDone(), nil
+	case "bbpCancelBatch":
+		return a.CancelBatch(), nil
+	case "bbpCopyBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return nil, a.CopyBatchJob(jobID)
+	case "bbpSaveBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return a.SaveBatchJob(jobID)
+	case "bbpRevealBatchJob":
+		var jobID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &jobID)
+		}
+		return nil, a.RevealBatchJob(jobID)
+	case "bbpSaveAllBatch":
+		return a.SaveAllBatch()
+	case "bbpSetArcZone":
+		var w, h int
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &w)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &h)
+		}
+		a.SetArcZone(w, h)
+		return nil, nil
 	case "bbpWindowDrag":
 		a.WindowDrag()
 		return nil, nil
@@ -228,6 +316,47 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 	case "bbpWindowClose":
 		a.WindowClose()
 		return nil, nil
+	case "bbpGetAccountState":
+		return a.GetAccountState(), nil
+	case "bbpSendAuthCode":
+		var email string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &email)
+		}
+		return a.SendAuthCode(email)
+	case "bbpVerifyAuthCode":
+		var email, code string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &email)
+		}
+		if len(raw) > 1 {
+			_ = json.Unmarshal(raw[1], &code)
+		}
+		return a.VerifyAuthCode(email, code)
+	case "bbpActivateLicense":
+		var key string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &key)
+		}
+		return a.ActivateLicense(key)
+	case "bbpSignOut":
+		return a.SignOut()
+	case "bbpDeleteAccountData":
+		return a.DeleteAccountData()
+	case "bbpUpdateSettings":
+		var cfg app.AppSettings
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw[0], &cfg); err != nil {
+				return nil, err
+			}
+		}
+		return a.UpdateSettings(cfg)
+	case "bbpOpenExternalURL":
+		var rawURL string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &rawURL)
+		}
+		return nil, a.OpenExternalURL(rawURL)
 	case "bbpSetAlwaysOnTop":
 		var onTop bool
 		if len(raw) > 0 {

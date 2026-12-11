@@ -73,6 +73,8 @@ const (
 	swMinimize      = 6
 
 	spiGetWorkArea = 0x0030
+	smCxScreen     = 0
+	smCyScreen     = 1
 
 	dwmwaNcRenderingPolicy = 2
 	dwmncrpDisabled        = 1
@@ -115,6 +117,7 @@ var (
 	procSendMessageW        = user32.NewProc("SendMessageW")
 	procShowWindow          = user32.NewProc("ShowWindow")
 	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
+	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
 	procSystemParametersW   = user32.NewProc("SystemParametersInfoW")
 	procDwmSetWindowAttr    = dwmapi.NewProc("DwmSetWindowAttribute")
 	procDwmExtendFrame      = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
@@ -177,6 +180,8 @@ type NotchController struct {
 	notchH        int
 	cardW         int
 	cardH         int
+	wingW         int
+	wingH         int
 	topOffset     int
 	expanded           bool
 	pinned             bool
@@ -208,7 +213,7 @@ func NewNotchController(hwnd unsafe.Pointer, canvasW int, canvasH int, dispatch 
 		notchH:        10,
 		cardW:         480,
 		cardH:         154,
-		topOffset:     8,
+		topOffset:     0,
 		clickThrough:  true,
 		dispatch:      dispatch,
 		onStateChange: onStateChange,
@@ -253,6 +258,14 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	dpi := windowDPI(h)
 	pxW := int(uintptr(canvasW) * uintptr(dpi) / 96)
 	pxH := int(uintptr(canvasH) * uintptr(dpi) / 96)
+	screenW, _, _ := procGetSystemMetrics.Call(smCxScreen)
+	screenH, _, _ := procGetSystemMetrics.Call(smCyScreen)
+	if screenW > 0 && pxW > int(screenW) {
+		pxW = int(screenW)
+	}
+	if screenH > 0 {
+		pxH = int(screenH)
+	}
 
 	var wa rect
 	procSystemParametersW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&wa)), 0)
@@ -495,6 +508,14 @@ func (nc *NotchController) setClickThrough(passThrough bool) {
 	procSetWindowLongPtrW.Call(nc.hwnd, gwlExStyle, newEx)
 }
 
+// SetArcZone updates the outer horizontal Ferris-wheel hover band above the HUD.
+func (nc *NotchController) SetArcZone(wingW int, wingH int) {
+	nc.mu.Lock()
+	nc.wingW = wingW
+	nc.wingH = wingH
+	nc.mu.Unlock()
+}
+
 func (nc *NotchController) pollLoop() {
 	ticker := time.NewTicker(16 * time.Millisecond)
 	defer ticker.Stop()
@@ -525,14 +546,18 @@ func (nc *NotchController) pollLoop() {
 			notchH := int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
 			cardW := int32(uintptr(nc.cardW) * uintptr(dpi) / 96)
 			cardH := int32(uintptr(nc.cardH) * uintptr(dpi) / 96)
+			wingW := int32(uintptr(nc.wingW) * uintptr(dpi) / 96)
+			wingH := int32(uintptr(nc.wingH) * uintptr(dpi) / 96)
 			topOff := int32(uintptr(nc.topOffset) * uintptr(dpi) / 96)
 			nc.mu.Unlock()
 
 			centerX := (wr.Left + wr.Right) / 2
 			inNotch := pt.X >= centerX-notchW/2-12 && pt.X <= centerX+notchW/2+12 &&
 				pt.Y >= wr.Top && pt.Y <= wr.Top+notchH+6
-			inCard := pt.X >= centerX-cardW/2 && pt.X <= centerX+cardW/2 &&
-				pt.Y >= wr.Top && pt.Y <= wr.Top+topOff+cardH
+			inCard := (pt.X >= centerX-cardW/2 && pt.X <= centerX+cardW/2 &&
+				pt.Y >= wr.Top && pt.Y <= wr.Top+topOff+cardH) ||
+				(wingW > cardW && wingH > 0 && pt.X >= centerX-wingW/2-10 && pt.X <= centerX+wingW/2+10 &&
+					pt.Y >= wr.Top && pt.Y <= wr.Top+wingH+10)
 
 			if !exp {
 				nc.dispatch(func() { nc.setPasteHotkey(false) })
@@ -637,6 +662,22 @@ func PickSaveImageFile(hwnd unsafe.Pointer, suggestedName string, ext string) (s
 		return "", false
 	}
 	return syscall.UTF16ToString(buf), true
+}
+
+// PickOpenImageFiles prompts for an image on Windows cleanly (single fallback until OFN_ALLOWMULTISELECT is added).
+func PickOpenImageFiles(hwnd unsafe.Pointer) ([]string, bool) {
+	if p, ok := PickOpenImageFile(hwnd); ok && p != "" {
+		return []string{p}, true
+	}
+	return nil, false
+}
+
+// PickOutputFolder prompts via Save dialog fallback to choose an output folder on Windows.
+func PickOutputFolder(hwnd unsafe.Pointer) (string, bool) {
+	if p, ok := PickSaveImageFile(hwnd, "batch_export", "jpg"); ok && p != "" {
+		return filepath.Dir(p), true
+	}
+	return "", false
 }
 
 // RevealInExplorer opens Windows Explorer selecting the generated file.

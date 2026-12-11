@@ -34,6 +34,8 @@ type BootstrapData struct {
 	AppName     string                     `json:"appName"`
 	Tagline     string                     `json:"tagline"`
 	FaceRestore pipeline.FaceRestoreStatus `json:"faceRestore"`
+	Account     AccountState               `json:"account"`
+	Settings    AppSettings                `json:"settings"`
 }
 
 // ParseRuleResponse returns live validation of the one-line rule input.
@@ -113,6 +115,7 @@ type WindowBridge interface {
 	SetLocked(locked bool)
 	SetExpanded(open bool)
 	SetOverlayInteractive(active bool)
+	SetArcZone(w int, h int)
 	// Eval runs JavaScript in the page; safe to call from any goroutine.
 	Eval(js string)
 }
@@ -134,14 +137,20 @@ type App struct {
 	backBytes   []byte
 	backName    string
 	backPrev    []byte
-	lastResult  *pipeline.Result
-	lastPrev    []byte
-	beforePrev  []byte
-	processing  bool
-	prevVersion int64
+	lastResult    *pipeline.Result
+	lastPrev      []byte
+	beforePrev    []byte
+	processing    bool
+	cancelProcess context.CancelFunc
+	prevVersion   int64
+	batch         *batchManager
+	configDir     string
+	account       AccountState
+	settings      AppSettings
+	pendingAuth   *pendingAuthChallenge
 }
 
-// NewApp constructs the BoomBoomPaste backend and starts local asset serving.
+// NewApp constructs the Sizzie backend and starts local asset serving.
 func NewApp(uiFS fs.FS) (*App, error) {
 	runner := upscayl.NewRunner()
 	go func() {
@@ -154,7 +163,10 @@ func NewApp(uiFS fs.FS) (*App, error) {
 	a := &App{
 		upscaler:  runner,
 		processor: proc,
+		batch:     newBatchManager(),
+		configDir: defaultConfigDir(),
 	}
+	a.loadPersistedState()
 
 	if err := a.startLocalServer(uiFS); err != nil {
 		return nil, err
@@ -194,6 +206,8 @@ func (a *App) startLocalServer(uiFS fs.FS) error {
 	mux.HandleFunc("/preview/before", a.handlePreview(func() []byte { return a.beforePrev }))
 	mux.HandleFunc("/preview/front", a.handlePreview(func() []byte { return a.frontPrev }))
 	mux.HandleFunc("/preview/back", a.handlePreview(func() []byte { return a.backPrev }))
+	mux.HandleFunc("/preview/job/", a.handleJobPreview)
+	mux.HandleFunc("/events/batch", a.handleBatchEvents)
 
 	a.server = &http.Server{Handler: mux}
 	a.baseURL = "http://" + ln.Addr().String() + "/"
@@ -218,15 +232,23 @@ func (a *App) handlePreview(getter func() []byte) http.HandlerFunc {
 	}
 }
 
-// Bootstrap returns initial presets, discovered models, and brand strings.
+// Bootstrap returns initial presets, discovered models, account state, and preferences.
 func (a *App) Bootstrap() BootstrapData {
+	acc := a.GetAccountState()
+	cfg := a.GetSettings()
+	defRule := cfg.DefaultRule
+	if defRule == "" {
+		defRule = defaultRuleText
+	}
 	return BootstrapData{
 		Presets:     rules.Presets(),
 		Models:      a.upscaler.AvailableModels(),
-		DefaultRule: "200x230 20-50kb jpg",
-		AppName:     "BoomBoomPaste",
+		DefaultRule: defRule,
+		AppName:     "Sizzie",
 		Tagline:     "Drop. Fix. Paste",
 		FaceRestore: pipeline.GetFaceRestoreStatus(),
+		Account:     acc,
+		Settings:    cfg,
 	}
 }
 
@@ -418,25 +440,25 @@ func (a *App) storeSource(fileName string, data []byte) (SourceInfo, error) {
 
 // Process runs Upscayl GPU enhancement, resizing, KB targeting, and copies the output file to clipboard.
 func (a *App) Process(req ProcessInput) (ProcessResponse, error) {
-	return a.process(req, nil)
+	return a.process(context.Background(), req, nil)
 }
 
 // StartProcess runs Process in the background and returns immediately.
 func (a *App) StartProcess(req ProcessInput) error {
-	return a.runBackground(func(onProgress func(pct float64)) (ProcessResponse, error) {
-		return a.process(req, onProgress)
+	return a.runBackground(func(ctx context.Context, onProgress func(pct float64)) (ProcessResponse, error) {
+		return a.process(ctx, req, onProgress)
 	})
 }
 
 // StartStitchA4 arranges front + back slots on a white A4 sheet in the background.
 func (a *App) StartStitchA4(req StitchA4Input) error {
-	return a.runBackground(func(onProgress func(pct float64)) (ProcessResponse, error) {
+	return a.runBackground(func(ctx context.Context, onProgress func(pct float64)) (ProcessResponse, error) {
 		a.mu.RLock()
 		frontBytes, frontName := a.frontBytes, a.frontName
 		backBytes, backName := a.backBytes, a.backName
 		a.mu.RUnlock()
 
-		res, err := a.processor.StitchA4(context.Background(), pipeline.StitchInput{
+		res, err := a.processor.StitchA4(ctx, pipeline.StitchInput{
 			FrontBytes:  frontBytes,
 			BackBytes:   backBytes,
 			FrontName:   frontName,
@@ -477,25 +499,40 @@ func (a *App) PostCrop(req PostCropInput) (ProcessResponse, error) {
 	return a.finalizeResult(res), nil
 }
 
-func (a *App) runBackground(work func(onProgress func(pct float64)) (ProcessResponse, error)) error {
+// CancelProcess cancels any in-flight single or A4 stitch job.
+func (a *App) CancelProcess() {
+	a.mu.Lock()
+	cancel := a.cancelProcess
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (a *App) runBackground(work func(ctx context.Context, onProgress func(pct float64)) (ProcessResponse, error)) error {
 	a.mu.Lock()
 	w := a.window
 	if a.processing {
 		a.mu.Unlock()
 		return fmt.Errorf("already processing")
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	a.processing = true
+	a.cancelProcess = cancel
 	a.mu.Unlock()
 	if w == nil {
+		cancel()
 		a.mu.Lock()
 		a.processing = false
+		a.cancelProcess = nil
 		a.mu.Unlock()
 		return fmt.Errorf("window not ready")
 	}
 
 	go func() {
+		defer cancel()
 		lastPct := -1
-		resp, err := work(func(pct float64) {
+		resp, err := work(ctx, func(pct float64) {
 			if p := int(pct); p != lastPct {
 				lastPct = p
 				w.Eval(fmt.Sprintf("window.__bbpProgress && window.__bbpProgress(%d)", p))
@@ -503,6 +540,7 @@ func (a *App) runBackground(work func(onProgress func(pct float64)) (ProcessResp
 		})
 		a.mu.Lock()
 		a.processing = false
+		a.cancelProcess = nil
 		a.mu.Unlock()
 
 		if err != nil {
@@ -521,7 +559,7 @@ func (a *App) runBackground(work func(onProgress func(pct float64)) (ProcessResp
 	return nil
 }
 
-func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessResponse, error) {
+func (a *App) process(ctx context.Context, req ProcessInput, onProgress func(pct float64)) (ProcessResponse, error) {
 	a.mu.RLock()
 	srcBytes := a.sourceBytes
 	srcName := a.sourceName
@@ -531,7 +569,7 @@ func (a *App) process(req ProcessInput, onProgress func(pct float64)) (ProcessRe
 		return ProcessResponse{}, fmt.Errorf("drop or paste an image first")
 	}
 
-	res, err := a.processor.Process(context.Background(), pipeline.Request{
+	res, err := a.processor.Process(ctx, pipeline.Request{
 		InputBytes:  srcBytes,
 		FileName:    srcName,
 		RuleText:    req.RuleText,
@@ -727,6 +765,15 @@ func (a *App) SetOverlayInteractive(active bool) {
 	}
 }
 
+func (a *App) SetArcZone(wingW int, wingH int) {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SetArcZone(wingW, wingH)
+	}
+}
+
 func decodeAny(data []byte) (image.Image, string, error) {
 	return pipeline.DecodeNormalized(data)
 }
@@ -750,10 +797,10 @@ func makePreviewImage(img image.Image, maxSide int) image.Image {
 
 func defaultOutputDir() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		return filepath.Join(local, "BoomBoomPaste", "out")
+		return filepath.Join(local, "Sizzie", "out")
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
-		return filepath.Join(cfgDir, "BoomBoomPaste", "out")
+		return filepath.Join(cfgDir, "Sizzie", "out")
 	}
-	return filepath.Join(os.TempDir(), "BoomBoomPaste", "out")
+	return filepath.Join(os.TempDir(), "Sizzie", "out")
 }
