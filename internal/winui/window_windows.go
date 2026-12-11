@@ -73,6 +73,8 @@ const (
 	swMinimize      = 6
 
 	spiGetWorkArea = 0x0030
+	smCxScreen     = 0
+	smCyScreen     = 1
 
 	dwmwaNcRenderingPolicy = 2
 	dwmncrpDisabled        = 1
@@ -115,6 +117,7 @@ var (
 	procSendMessageW        = user32.NewProc("SendMessageW")
 	procShowWindow          = user32.NewProc("ShowWindow")
 	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
+	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
 	procSystemParametersW   = user32.NewProc("SystemParametersInfoW")
 	procDwmSetWindowAttr    = dwmapi.NewProc("DwmSetWindowAttribute")
 	procDwmExtendFrame      = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
@@ -210,7 +213,7 @@ func NewNotchController(hwnd unsafe.Pointer, canvasW int, canvasH int, dispatch 
 		notchH:        10,
 		cardW:         480,
 		cardH:         154,
-		topOffset:     8,
+		topOffset:     0,
 		clickThrough:  true,
 		dispatch:      dispatch,
 		onStateChange: onStateChange,
@@ -255,6 +258,14 @@ func StyleNotchCanvas(hwnd unsafe.Pointer, canvasW int, canvasH int) {
 	dpi := windowDPI(h)
 	pxW := int(uintptr(canvasW) * uintptr(dpi) / 96)
 	pxH := int(uintptr(canvasH) * uintptr(dpi) / 96)
+	screenW, _, _ := procGetSystemMetrics.Call(smCxScreen)
+	screenH, _, _ := procGetSystemMetrics.Call(smCyScreen)
+	if screenW > 0 && pxW > int(screenW) {
+		pxW = int(screenW)
+	}
+	if screenH > 0 {
+		pxH = int(screenH)
+	}
 
 	var wa rect
 	procSystemParametersW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&wa)), 0)
