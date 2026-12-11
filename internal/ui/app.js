@@ -974,8 +974,8 @@ function orbitWallX(cardW) {
 }
 
 function currentCardWidth() {
-  if (state.studioMode) return 840;
-  return 548;
+  const desired = state.studioMode ? 840 : 548;
+  return Math.max(1, Math.min(desired, window.innerWidth - 16));
 }
 
 function syncArcZone(cardW) {
@@ -1002,6 +1002,7 @@ function syncCardDimensions() {
     if (!el.presetsDrawer.classList.contains("hidden")) h += 44;
     if (!el.optionsDrawer.classList.contains("hidden")) h += 92;
   }
+  h = Math.min(h, Math.max(160, window.innerHeight - 24));
   document.documentElement.style.setProperty("--card-w", w + "px");
   document.documentElement.style.setProperty("--card-h", h + "px");
   window.bbpResize(w, h);
@@ -4531,6 +4532,7 @@ function connectBatchEvents() {
 }
 
 window.addEventListener("resize", () => {
+  syncCardDimensions();
   if (state.batch && state.batch.total > 1) {
     renderFerrisOrbit();
   }
