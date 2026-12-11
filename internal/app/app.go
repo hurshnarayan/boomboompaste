@@ -208,6 +208,8 @@ func (a *App) startLocalServer(uiFS fs.FS) error {
 	mux.HandleFunc("/preview/back", a.handlePreview(func() []byte { return a.backPrev }))
 	mux.HandleFunc("/preview/job/", a.handleJobPreview)
 	mux.HandleFunc("/events/batch", a.handleBatchEvents)
+	mux.HandleFunc("/auth/login", a.handleAuthLogin)
+	mux.HandleFunc("/auth/callback", a.handleAuthCallback)
 
 	a.server = &http.Server{Handler: mux}
 	a.baseURL = "http://" + ln.Addr().String() + "/"
