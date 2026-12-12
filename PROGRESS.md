@@ -3,7 +3,204 @@
 Source of truth for work state. Update BEFORE editing and AFTER each step
 (see MEMORY RULES in QWEN.md). Move finished/old entries to HISTORY.md.
 
-## Current task
+### Current task (Google auth backend — backend-only scope, DONE pending deploy)
+
+**Google OAuth sign-in — backend only** (2026-12-12)
+
+Scope per user instruction (2026-12-12): **backend only**. Frontend UI
+wiring is deferred — the user wires it up themselves later. Do NOT touch
+`internal/ui/` or `web/`. (An earlier draft of this section wrongly
+planned frontend wiring in index.html/app.js/styles.css — scrapped.)
+
+Backend implementation (complete, uncommitted):
+- `internal/app/googleauth.go` (new, ~290 lines): `StartGoogleSignIn()`
+  (PKCE S256 + state param, opens Google consent URL),
+  `ensureGoogleCallbackListener()` (sync.Once, fixed port
+  127.0.0.1:39123 — must match the registered redirect URI),
+  `handleGoogleCallback()` (state check → code exchange),
+  `exchangeGoogleCode()` (token exchange + userinfo). Client ID from env
+  `SIZZIE_GOOGLE_CLIENT_ID`.
+- `internal/app/authweb.go` (new): OTP-style browser sign-in flow
+  (`StartBrowserSignIn`, `/auth/login`, `/auth/callback`).
+- `cmd/boomboompaste/main_darwin.go`: bridge cases `bbpStartBrowserSignIn`,
+  `bbpStartGoogleSignIn`.
+- `internal/winui/window_darwin.m`: bridge names list extended.
+- `internal/app/app.go`: routes `/auth/login`, `/auth/callback` registered.
+- `internal/app/account.go`: `OpenExternalURL` allows `http://127.0.0.1`
+  (local callback) in addition to `https://`.
+
+Verification (2026-12-12):
+- Full `git diff` audit: all changes as intended, no stray UI edits.
+- `just build` → exit 0; `dist/Sizzie.app` contains Google auth strings
+  (old deployed /Applications build had 0 matches — was stale).
+- `just test` → exit 0, all packages pass.
+
+Results (2026-12-12):
+- Deployed: replaced `/Applications/Sizzie.app` with fresh `dist/` build,
+  killed + relaunched (running, PID 60187). Installed binary now contains
+  `SIZZIE_GOOGLE_CLIENT_ID` strings (was 0 matches pre-deploy — confirms
+  the old install predated googleauth.go).
+- Committed (user asked 2026-12-12): `1e30c7b` feat: add browser
+  sign-in flow and Google OAuth backend — 9 files, +981/−11; includes
+  this log. `.qwen/` local config left untracked on purpose.
+
+Next step: none — frontend wiring is deferred to the user. Google sign-in
+is backend-ready; it needs a UI button calling `bbpStartGoogleSignIn` and
+`SIZZIE_GOOGLE_CLIENT_ID` set in the environment to function end-to-end.
+
+### Previous task (browser sign-in UX fixes — DONE 2026-12-12)
+
+**Browser sign-in UX fixes** (planned 2026-12-12 — implemented,
+built, deployed; awaiting user visual verification; UNCOMMITTED per
+user instruction)
+
+Goal (user feedback on the deployed browser sign-in flow — 3 bugs):
+1. Sign-in notification is the ugly auto-clearing `triggerAttention` peek
+   text — must use the notch done-bulge notification (same UI +
+   `bulgeFadeIn` animation as "Copied to clipboard"), PERSISTENT until
+   sign-in completes (no auto-clear timer).
+2. Sign-in triggered from the expanded studio/settings view must collapse
+   the app back into the pill.
+3. The 6-char access code is essentially invisible — user had no idea
+   where to enter it. Show it prominently in the persistent bulge.
+
+Files: `internal/ui/app.js` (notification fns ~690-790,
+`startBrowserSignInSafe` ~3577, `__bbpBrowserSignInDone` ~763, state
+literal ~44), `internal/ui/styles.css` (`.peek-done-sub` ~line 430).
+
+Plan:
+1. Log task here (this section).
+2. app.js: reset peek-done icon ("check") + `peek-code` sub class in
+   `triggerDoneBulge`; add `triggerSignInBulge(code)` (done-bulge UI,
+   `vpn_key` icon, warn blue tint, persistent — no timer, sets
+   `state._signInBulge`) and `showSignInCompleteBulge()` (2100ms
+   auto-clear, restores check icon); `clearDoneBulge` resets
+   `_signInBulge`; `__setNotchExpanded` keeps the sign-in bulge alive
+   across expand/collapse.
+3. app.js: `startBrowserSignInSafe` — collapse expanded view first
+   (`__setNotchExpanded(false)` + `await bbpSetExpanded(false)`), then
+   `triggerSignInBulge(res.code)` instead of triggerAttention.
+4. app.js: `__bbpBrowserSignInDone` — `showSignInCompleteBulge()`
+   instead of triggerAttention; keep account refresh + tick sound.
+5. styles.css: `.peek-done-sub.peek-code` — 14px bold, letter-spacing,
+   blue #9EC1FF, tabular-nums so the code reads big and clear.
+6. `just build` → deploy `/Applications/Sizzie.app` → kill + reopen.
+7. Log results here; no commit (user deferred).
+
+Results (2026-12-12):
+- app.js: added `state._signInBulge` flag; `triggerSignInBulge(code)`
+  (persistent done-bulge: vpn_key icon, warn blue tint, title "Enter
+  code in browser", code as `.peek-code` subtitle, no auto-clear
+  timer); `showSignInCompleteBulge()` (check icon, "Sign in complete /
+  Welcome to Sizzie", 2100ms auto-clear); `triggerDoneBulge` and
+  `clearDoneBulge` reset icon/class/flag; `__setNotchExpanded` keeps
+  the sign-in bulge alive while expanded; `startBrowserSignInSafe`
+  collapses the expanded view first (`__setNotchExpanded(false)` +
+  `await bbpSetExpanded(false)`), then shows the bulge with the code;
+  `__bbpBrowserSignInDone` shows the success bulge (account refresh +
+  tick sound kept).
+- styles.css: `.peek-done-sub.peek-code` — 14px/700, letter-spacing
+  .24em, #9EC1FF, tabular-nums (code reads big and clear).
+- `node --check internal/ui/app.js` → OK.
+- `just build` → dist/Sizzie.app built OK.
+- Deployed: copied to /Applications/Sizzie.app, killed + relaunched.
+- NOT visually verified yet — needs user to test the sign-in flow
+  (expanded → Sign in → pill collapse + persistent code bulge →
+  complete in browser → success bulge).
+
+---
+
+### Previous task (browser login flow backend — DONE 2026-12-12)
+
+**Browser-completed login flow** (planned 2026-12-11, DONE 2026-12-12 —
+implemented, tested, built, deployed; awaiting user visual verification;
+UNCOMMITTED per user instruction)
+
+Goal (user request 2026-12-11): browser-completed sign-in flow from the
+reference screenshots (`~/Desktop/sizzie ideas/sizzie log in flow/`,
+HeyClicky-style), in our style (glassy-ocean like billing/expanded view),
+minimal:
+1. Notch "Sign in" → system browser opens a glassy sign-in page served by
+   our loopback server (email + 6-char code demo flow, same local demo
+   account state as account.go).
+2. Notch notification "Complete sign in on browser" (triggerAttention)
+   showing the 6-char code (the login page says "enter the code shown in
+   the app").
+3. On submit, loopback `/auth/callback` validates state+code, signs in the
+   demo account, Eval → `window.__bbpBrowserSignInDone()` → notch done
+   notification ("Sign in complete") + account refresh.
+
+**State snapshot (2026-12-12, post-completion).** git status: `M
+PROGRESS.md`, `M cmd/boomboompaste/main_darwin.go`, `M internal/app/
+account.go`, `M internal/app/app.go`, `M internal/ui/app.js`, `M
+internal/winui/window_darwin.m`, `?? internal/app/authweb.go`. All
+uncommitted on `settings-billing-auth-ui` (step 7: no commit — user
+deferred). `just test` exit 0; `just build` OK; deployed to
+`/Applications/Sizzie.app` (binary Dec 12 01:09, running PID 37502).
+
+Done (verified):
+- `window_darwin.m`: `bbpStartBrowserSignIn` added to bridge `names` array
+  (~line 401). The old "all auth names missing" blocker is RESOLVED.
+- `main_darwin.go`: dispatch case `case "bbpStartBrowserSignIn": return
+  a.StartBrowserSignIn()` (~line 360). `dispatchCall` returns `(any, error)`,
+  so `StartBrowserSignIn()` must have that exact signature.
+- `internal/app/authweb.go` (NEW, 298 lines, compiles except callback):
+  state store (`browserAuthTTL` 10 min, `browserAuthAttempt{State,Code,
+  CreatedAt}`, `newBrowserAuthState()` → state + 6-char uppercase code,
+  `consumeBrowserAuth(state,code)` one-shot EqualFold check),
+  `handleAuthLogin()` (:66, validates state, serves `browserLoginHTML`),
+  and glassy-ocean templates `expiredPageHTML` (:119), `successPageHTML`
+  (:138), `browserLoginHTML` (:163 — form GETs `/auth/callback` with
+  state+email+code; JS fetch + page swap + error handling already wired).
+
+RESOLVED (2026-12-12) — the 8 mid-flight `go build` errors in
+`handleAuthCallback` are fixed: email read from `q.Get("email")`, field
+names matched to `AccountState` (`SignedIn`), nonexistent fields dropped,
+persistence via `a.savePersistedStateLocked()` under `a.mu.Lock()` with
+individual-field mutation (VerifyAuthCode pattern, no wholesale struct
+replace), and `win.Eval(...)` discards its return with `_ =`. Build is
+green.
+
+All steps done (in order):
+1. DONE — `handleAuthCallback` fixed (see RESOLVED note above); keeps
+   consumeBrowserAuth one-shot check, successPageHTML, and the
+   `window.__bbpBrowserSignInDone()` Eval.
+2. DONE — `StartBrowserSignIn() (any, error)` in authweb.go:69 —
+   newBrowserAuthState() → state + 6-char uppercase hex code; opens
+   `a.BaseURL() + "auth/login?state=" + state`; returns `{"code": code}`
+   to JS for the notch.
+3. DONE — `OpenExternalURL` (account.go) now allows `http://127.0.0.1`
+   in addition to `https`; all other schemes still rejected.
+4. DONE — routes registered in app.go:211-212: `/auth/login` →
+   handleAuthLogin, `/auth/callback` → handleAuthCallback.
+5. DONE — app.js: `startBrowserSignInSafe()` (guard + bbpStartBrowserSignIn
+   + triggerAttention with code) below `openExternalSafe`; both sign-in
+   buttons (btnAccPrimaryCta, btnAccAuthAction) switched from
+   `openAuthModal("email")` to it; `window.__bbpBrowserSignInDone` added
+   below `__setNotchExpanded` (triggerAttention "Sign in complete" →
+   refresh via `await window.bbpGetAccountState()` →
+   renderAccountAndBilling + soundCue). Billing edit-account button left
+   on the modal, per plan.
+6. DONE — `just test` exit 0 (all packages pass, 2026-12-12); `just
+   build` OK; deployed to `/Applications/Sizzie.app` (system-wide; binary
+   Dec 12 01:09, contains `auth/login` + `__bbpBrowserSignInDone` strings;
+   dist/Sizzie.app identical); app restarted and running (PID 37502).
+   Awaiting user visual verification of the full flow.
+7. NOT DONE by design — no commit (user deferred). If committing later:
+   NO co-author trailers (user feedback 2026-12-12); author = default git
+   config (Harsh Narayan).
+
+Progress log:
+- 2026-12-12: Bridge names array + dispatch case done (uncommitted, verified
+  via git diff). Dispatch is `return a.StartBrowserSignIn()`.
+- 2026-12-12: authweb.go created (state store, both handlers, glassy
+  templates). `go build ./...` → 8 errors in handleAuthCallback (listed
+  above). StartBrowserSignIn not yet written. This snapshot written before
+  /clear.
+
+---
+
+### Previous task (done — awaiting user visual verification)
 
 **Glass-ocean studio restyle: seamless expanded workspace** (planned
 2026-12-11)
@@ -36,7 +233,8 @@ Plan:
    checked).
 4. Buttons/chips/nav/model-card/menu-row glass hovers.
 5. Check index.html for redundant divs.
-6. `just build`, deploy `~/Applications/Sizzie.app`, restart, log.
+6. `just build`, deploy `/Applications/Sizzie.app` (system-wide per user
+   instruction 2026-12-11), restart, log.
 7. User visual verification.
 
 Progress log:
@@ -79,8 +277,27 @@ Progress log:
   `open ~/Applications/Sizzie.app` → launched.
 
 - **Committed (2026-12-11):** `c6a0b43` — `ui: glass-ocean overhaul of
-  the expanded studio workspace` on `settings-billing-auth-ui` (not
-  pushed).
+  the expanded studio workspace` on `settings-billing-auth-ui`, plus
+  docs commit `ea54ce7`. Both pushed — verified 2026-12-11 via
+  `git ls-remote origin settings-billing-auth-ui`: remote tip == local
+  HEAD (`ea54ce7`), branch in sync.
+- **Docs fix (2026-12-11):** corrected the stale "(not pushed)" note
+  above — live git check showed the branch fully pushed/synced. No code
+  changed.
+- **Deploy-target change (2026-12-11):** user instruction — every deploy
+  must put the current `dist/Sizzie.app` build into `/Applications/`
+  (system-wide), not `~/Applications`. Memory
+  `feedback/deploy-restart-loop.md` updated. `justfile` `install`/`run`
+  already prefer `/Applications` (fallback `~/Applications` only when not
+  writable) — no justfile change needed. Deployed the current step-6 dist
+  build: `rm -rf /Applications/Sizzie.app && cp -R dist/Sizzie.app
+  /Applications/Sizzie.app`, `cmp` verified the binary identical to
+  `dist/`, relaunched from `/Applications` (PID 92672 running). The
+  redundant `~/Applications/Sizzie.app` copy (same build, older location)
+  was deleted 2026-12-11 after user approval (`rm -rf
+  ~/Applications/Sizzie.app`; `/Applications/Sizzie.app` remains the only
+  copy, still running). The two uncommitted docs changes above stay
+  uncommitted for now — user deferred the commit.
 
 Next step: step 7 — user visual verification of the glass-ocean pass in
 the expanded studio view (hover buttons, chips, nav pills, model card,
@@ -352,10 +569,31 @@ and verify all three tabs.
 
 ## Half-finished (with files)
 
-- None. Working tree clean as of 2026-12-10 (`git status`).
+- **Browser-completed login flow (DONE pending verification, 2026-12-12):**
+  `internal/app/authweb.go` new file; routes `/auth/login` + `/auth/callback`
+  registered in app.go; `StartBrowserSignIn()` + bridge case in
+  main_darwin.go + window_darwin.m; app.js wiring + `__bbpBrowserSignInDone`.
+  Built and deployed; user verified in prior session. Uncommitted on branch.
+- **Google OAuth login + name field on OTP form (IN PROGRESS, 2026-12-12):**
+  user wants two sign-in ways: (a) OTP/access-code browser form that now also
+  asks for NAME, (b) Google Auth login (PKCE, desktop app, no client secret;
+  endpoints: accounts.google.com/o/oauth2/v2/auth, oauth2.googleapis.com/token,
+  openidconnect.googleapis.com/v1/userinfo; scopes openid email profile;
+  redirect to loopback). Backend first. Files: `internal/app/authweb.go`
+  (name field + Google PKCE store + StartGoogleSignIn + handleGoogleCallback),
+  `internal/app/app.go` (route `/auth/google/callback`),
+  `cmd/boomboompaste/main_darwin.go` (case `bbpStartGoogleSignIn`),
+  `internal/winui/window_darwin.m` (bridge name), `internal/ui/app.js`
+  (button wiring). Client ID via env var `SIZZIE_GOOGLE_CLIENT_ID` (no secrets
+  in repo). Next: edit authweb.go.
 
 ## Done recently
 
+- 2026-12-11 — Glass-ocean studio restyle (seamless expanded workspace:
+  glass topbar/sidebar/main, glass-card canvas, glass hovers on
+  buttons/chips/nav/model-card/menu-rows) committed as `c6a0b43` + docs
+  `ea54ce7`, pushed to origin on settings-billing-auth-ui. Awaiting user
+  visual verification (step 7).
 - 2026-12-10 — Billing pane restyle + top-bar polish (solid-glass CTA,
   intuitive nav order, plain help button) committed as `3cc6856` and
   pushed to origin (`40f1fa9..d296a48`) on settings-billing-auth-ui.

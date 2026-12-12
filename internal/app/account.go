@@ -365,10 +365,16 @@ func (a *App) UpdateSettings(in AppSettings) (AppSettings, error) {
 	return a.settings, nil
 }
 
-// OpenExternalURL opens an https:// checkout, portal, or receipt URL in the system browser.
+// OpenExternalURL opens an https:// checkout, portal, or receipt URL in the
+// system browser. Loopback http://127.0.0.1 URLs are also allowed for the
+// local browser sign-in page this app serves.
 func (a *App) OpenExternalURL(rawURL string) error {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+	if err != nil || parsed.Host == "" {
+		return errors.New("only https:// links are allowed")
+	}
+	if parsed.Scheme != "https" &&
+		!(parsed.Scheme == "http" && parsed.Hostname() == "127.0.0.1") {
 		return errors.New("only https:// links are allowed")
 	}
 	target := parsed.String()
