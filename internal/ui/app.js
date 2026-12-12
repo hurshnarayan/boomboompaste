@@ -3376,7 +3376,8 @@ function openSettings(tab = "account") {
 }
 
 function setSettingsTab(tab) {
-  const valid = el.settingsTabs && el.settingsTabs[tab] ? tab : "account";
+  const requested = tab === "billing" && !state.account?.signedIn ? "account" : tab;
+  const valid = el.settingsTabs && el.settingsTabs[requested] ? requested : "account";
   state.settingsTab = valid;
   document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.settingsTab === valid);
@@ -3396,6 +3397,11 @@ function initialsFromAccount(acc) {
 }
 
 function renderAccountAndBilling() {
+  const signedIn = Boolean(state.account && state.account.signedIn);
+  const billingTabButton = document.querySelector('[data-settings-tab="billing"]');
+  if (billingTabButton) billingTabButton.classList.toggle("hidden", !signedIn);
+  if (!signedIn && state.settingsTab === "billing") setSettingsTab("account");
+
   const acc = state.account || {
     signedIn: false,
     email: "",
@@ -3432,7 +3438,7 @@ function renderAccountAndBilling() {
 
   // Topbar Upgrade pill
   if (el.btnTopUpgrade) {
-    el.btnTopUpgrade.classList.toggle("hidden", isPro);
+    el.btnTopUpgrade.classList.toggle("hidden", !acc.signedIn || isPro);
   }
 
   // Bottom-left sidebar dock
