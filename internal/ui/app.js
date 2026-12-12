@@ -3676,7 +3676,6 @@ async function pollDodoCheckout(stateToken) {
         state.account = checkout.account || await window.bbpGetAccountState();
         renderAccountAndBilling();
         setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.");
-        setFeedback("ok", "Payment confirmed");
         soundCue("copy");
         return;
       }
@@ -3697,7 +3696,6 @@ window.__bbpDodoPaymentCompleted = async () => {
     state.account = await window.bbpGetAccountState();
     renderAccountAndBilling();
     setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.");
-    setFeedback("ok", "Payment confirmed");
     soundCue("copy");
   } catch (err) {
     setBillingCheckoutMessage(`Payment completed, but refreshing the account failed: ${String(err)}`, true);
@@ -3778,7 +3776,6 @@ async function startDodoCheckout(plan, button) {
   }
   if (!state.account?.signedIn) {
     setBillingCheckoutMessage("Sign in before starting checkout.", true);
-    setFeedback("err", "Sign in before starting checkout");
     return;
   }
   button.disabled = true;
@@ -3804,7 +3801,6 @@ async function startDodoCheckout(plan, button) {
     void pollDodoCheckout(checkout.state);
   } catch (err) {
     setBillingCheckoutMessage(String(err), true);
-    setFeedback("err", String(err));
   } finally {
     button.disabled = false;
   }

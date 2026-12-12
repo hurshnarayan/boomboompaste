@@ -5,20 +5,20 @@ a diary (no HISTORY.md). Update BEFORE editing and AFTER each step.
 
 ## Repo state (checked 2026-12-12)
 
-- Branch: `feat/dodopayments-integration` at `0a79967`, synced with origin.
-- Pending local changes: billing UI styling in `internal/ui/app.js` and
-  `internal/ui/styles.css`.
+- Branch: `feat/dodopayments-integration` at `3cc6e09`, synced with origin.
+- Worktree was clean before this task.
 
-## CURRENT task: align active Pro styling with the blue CTA
+## CURRENT task: keep billing feedback out of workspace
 
-Reuse the Manage billing CTA blue palette for active Pro labels and tint the
-associated plan cards in a darker blue for contrast.
+Payment errors and confirmations belong in Billing, not beneath the workspace
+rule input; remove the unrelated red rule-field highlight as requested.
 
-Files: `internal/ui/app.js`, `internal/ui/styles.css`.
+Files: `internal/ui/app.js`, `internal/ui/styles.css`, `PROGRESS.md`.
 
 Plan:
-1. Reuse the glossy CTA palette and accent active plan cards/labels. DONE.
-2. `mise exec -- just test`, `mise exec -- just build`,
+1. Keep Dodo checkout messages in the Billing pane, not workspace feedback. DONE.
+2. Remove the red invalid-rule outline. DONE.
+3. Run `mise exec -- just test`, `mise exec -- just build`,
    `node --check internal/ui/app.js`, and `git diff --check` — PASS.
 
 ### Do not redo
@@ -44,4 +44,4 @@ Plan:
 ### Exact next step
 
 - Good point to commit: `internal/ui/app.js`, `internal/ui/styles.css`,
-  `PROGRESS.md`; suggested message: `app-ui: align active Pro billing styling`.
+  `PROGRESS.md`; suggested message: `app-ui: keep billing feedback in Billing`.

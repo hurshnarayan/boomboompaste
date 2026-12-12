@@ -650,10 +650,7 @@ html:not(.platform-mac) .notch-card.expanded {
   box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-.rule-bar.invalid {
-  border-color: rgba(255, 118, 124, 0.42);
-  box-shadow: 0 0 0 2px rgba(255, 99, 105, 0.10);
-}
+
 
 .rule-input {
   flex: 1;
