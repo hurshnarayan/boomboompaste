@@ -135,8 +135,25 @@ install: build
         echo "Installed: $wsl_dir/Sizzie.exe"
     fi
 
-# Install and launch Sizzie
-run: install
+# Verify local Dodo test credentials before launching the app.
+check-env:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -f .env ]; then
+        echo "Missing .env; copy .env.example to .env and set DODO_PAYMENTS_API_KEY." >&2
+        exit 1
+    fi
+    if [ -z "${DODO_PAYMENTS_API_KEY:-}" ]; then
+        echo "DODO_PAYMENTS_API_KEY is missing from .env." >&2
+        exit 1
+    fi
+    if [ "${DODO_PAYMENTS_MODE:-test}" != "test" ]; then
+        echo "DODO_PAYMENTS_MODE must be test for the desktop Dodo integration." >&2
+        exit 1
+    fi
+
+# Install and launch Sizzie with the loaded local environment.
+run: check-env install
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$(uname -s)" = "Darwin" ]; then
