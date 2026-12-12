@@ -38,6 +38,20 @@ just web-dev
 
 Uses `pnpm` (managed via `.mise.toml`). Other tasks: `just web-build`, `just web-lint`, `just web-preview`.
 
+## Dodo Payments sandbox
+
+Create one-time Pro Lifetime and Studio 5-Pack products in Dodo Payments test mode, then launch Sizzie with the test API key and product IDs in its environment:
+
+```bash
+DODO_PAYMENTS_MODE=test \
+DODO_PAYMENTS_API_KEY=dodo_test_... \
+DODO_PAYMENTS_PRO_PRODUCT_ID=pdt_... \
+DODO_PAYMENTS_STUDIO_PRODUCT_ID=pdt_... \
+./dist/Sizzie.app/Contents/MacOS/Sizzie
+```
+
+Sign in to Sizzie, open **Settings → Billing**, and start checkout. Dodo redirects back to the app's local loopback server (`127.0.0.1`); Sizzie verifies the checkout session and payment with Dodo's test API before activating the plan. No public domain or inbound webhook is needed for this desktop test flow. Never commit API keys. Live payments are intentionally disabled in this desktop-only integration; production checkout requires a hosted backend to protect the merchant API key and receive signed webhooks.
+
 ## Extra Upscayl Models
 
 `upscayl-lite-4x` is embedded inside `Sizzie.exe`. To add extra NCNN models (such as `upscayl-standard-4x` or `ultrasharp-4x`), place `.bin` and `.param` files in a `models` folder next to `Sizzie.exe` or inside `%LOCALAPPDATA%\Sizzie\runtime\models\`.

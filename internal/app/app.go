@@ -148,6 +148,7 @@ type App struct {
 	account       AccountState
 	settings      AppSettings
 	pendingAuth   *pendingAuthChallenge
+	dodo          *dodoPayments
 }
 
 // NewApp constructs the Sizzie backend and starts local asset serving.
@@ -165,6 +166,7 @@ func NewApp(uiFS fs.FS) (*App, error) {
 		processor: proc,
 		batch:     newBatchManager(),
 		configDir: defaultConfigDir(),
+		dodo:      newDodoPaymentsFromEnv(),
 	}
 	a.loadPersistedState()
 
@@ -210,6 +212,10 @@ func (a *App) startLocalServer(uiFS fs.FS) error {
 	mux.HandleFunc("/events/batch", a.handleBatchEvents)
 	mux.HandleFunc("/auth/login", a.handleAuthLogin)
 	mux.HandleFunc("/auth/callback", a.handleAuthCallback)
+	mux.HandleFunc("/billing/checkout", a.handleDodoCheckout)
+	mux.HandleFunc("/billing/status", a.handleDodoCheckoutStatus)
+	mux.HandleFunc("/billing/return", a.handleDodoReturn)
+	mux.HandleFunc("/billing/cancel", a.handleDodoCancel)
 
 	a.server = &http.Server{Handler: mux}
 	a.baseURL = "http://" + ln.Addr().String() + "/"

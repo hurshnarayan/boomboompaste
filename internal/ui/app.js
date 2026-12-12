@@ -240,6 +240,7 @@ const el = {
   billActionTitle: document.getElementById("billActionTitle"),
   billActionSub: document.getElementById("billActionSub"),
   btnBillCheckout: document.getElementById("btnBillCheckout"),
+  billCheckoutFeedback: document.getElementById("billCheckoutFeedback"),
   btnBillToggleKey: document.getElementById("btnBillToggleKey"),
   billKeyDrawer: document.getElementById("billKeyDrawer"),
   billKeyInput: document.getElementById("billKeyInput"),
@@ -3617,6 +3618,54 @@ async function openExternalSafe(url) {
   }
 }
 
+function setBillingCheckoutMessage(message, isError = false) {
+  if (!el.billCheckoutFeedback) return;
+  el.billCheckoutFeedback.textContent = message;
+  el.billCheckoutFeedback.classList.remove("hidden", "err");
+  if (isError) el.billCheckoutFeedback.classList.add("err");
+}
+
+async function pollDodoCheckout(stateToken) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    try {
+      const response = await fetch(`/billing/status?state=${encodeURIComponent(stateToken)}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) continue;
+      const checkout = await response.json();
+      if (checkout.status === "succeeded") {
+        state.account = checkout.account || await window.bbpGetAccountState();
+        renderAccountAndBilling();
+        setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.");
+        setFeedback("ok", "Payment confirmed");
+        soundCue("copy");
+        return;
+      }
+      if (checkout.status === "failed" || checkout.status === "cancelled" || checkout.status === "expired") {
+        setBillingCheckoutMessage("Checkout was not completed. You can try again.", true);
+        return;
+      }
+    } catch (err) {
+      setBillingCheckoutMessage(`Checking payment status… ${String(err)}`, true);
+    }
+  }
+  setBillingCheckoutMessage("Still waiting for payment confirmation. Reopen Billing to check again.", true);
+}
+
+window.__bbpDodoPaymentCompleted = async () => {
+  if (!window.bbpGetAccountState) return;
+  try {
+    state.account = await window.bbpGetAccountState();
+    renderAccountAndBilling();
+    setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.");
+    setFeedback("ok", "Payment confirmed");
+    soundCue("copy");
+  } catch (err) {
+    setBillingCheckoutMessage(`Payment completed, but refreshing the account failed: ${String(err)}`, true);
+  }
+};
+
 async function startBrowserSignInSafe() {
   if (!window.bbpStartBrowserSignIn) {
     setFeedback("err", "Browser sign-in is unavailable in this build.");
@@ -3786,7 +3835,41 @@ function wireSettingsAndAuthEvents() {
 
   // Billing actions
   if (el.btnBillCheckout) {
-    el.btnBillCheckout.addEventListener("click", () => openExternalSafe(CHECKOUT_PRO_URL));
+    el.btnBillCheckout.addEventListener("click", async () => {
+      if (!state.account?.signedIn) {
+        setBillingCheckoutMessage("Sign in before starting checkout.", true);
+        setFeedback("err", "Sign in before starting checkout");
+        return;
+      }
+      const plan = state.account.plan === "free" ? "pro" : "studio";
+      el.btnBillCheckout.disabled = true;
+      setBillingCheckoutMessage("Creating a secure Dodo Payments checkout…");
+      try {
+        const response = await fetch("/billing/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plan }),
+        });
+        if (!response.ok) {
+          throw new Error((await response.text()).trim() || "Could not start checkout");
+        }
+        const checkout = await response.json();
+        if (!checkout.checkoutUrl || !checkout.state) {
+          throw new Error("Dodo Payments returned an incomplete checkout");
+        }
+        if (!window.bbpOpenExternalURL) {
+          throw new Error("Opening checkout is unavailable in this build");
+        }
+        await window.bbpOpenExternalURL(checkout.checkoutUrl);
+        setBillingCheckoutMessage("Checkout opened in your browser. This panel will update when payment is confirmed.");
+        void pollDodoCheckout(checkout.state);
+      } catch (err) {
+        setBillingCheckoutMessage(String(err), true);
+        setFeedback("err", String(err));
+      } finally {
+        el.btnBillCheckout.disabled = false;
+      }
+    });
   }
   if (el.btnBillToggleKey) {
     el.btnBillToggleKey.addEventListener("click", () => {
