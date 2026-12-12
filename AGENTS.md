@@ -1,3 +1,14 @@
+# Agent rules
+
+## Explicit approval
+- Any listed action that requires approval may proceed only when the user explicitly asks for that action.
+- The user may explicitly approve an action in the current or a later instruction; otherwise, stop and ask before proceeding.
+
+## Build and installation
+- The app name is `Sizzie`; always install the macOS application as `/Applications/Sizzie.app`.
+- After any app or frontend change, build the app, copy it to `/Applications/Sizzie.app`, and relaunch it so it is ready for testing.
+- Run the relevant tests and frontend lint/build checks before the install/relaunch step.
+
 # Git rules
 
 ## Commits
