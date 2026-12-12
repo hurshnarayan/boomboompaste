@@ -43,16 +43,14 @@ copies the result to the clipboard. Everything runs locally; no cloud.
 
 - Platform code split by filename suffix: `_windows.go`, `_darwin.go`,
   `_other.go` — keep it that way for new OS-specific code.
-- Commit prefixes in history: `ui:`, `fix:`, `chore:`.
 - Verify with `just test`; run `just build` when UI/assets change.
 
-## Git rules (from GEMINI.md — still in force)
+## Git rules
 
-- Never push to `main` unless explicitly asked.
-- Always ask before running `git commit`.
-- Ask before switching or creating branches; only switch or create a
-  branch with explicit permission. Until then, work only on the current
-  branch (e.g. `settings-billing-auth-ui`).
+See `AGENTS.md` for the single source of truth on commits, branch usage,
+remote operations, and destructive Git commands. Keep related iterations of
+one feature set on the same branch; use a different branch only for unrelated
+work.
 
 ## MEMORY RULES (mandatory, every task)
 
@@ -60,8 +58,10 @@ copies the result to the clipboard. Everything runs locally; no cloud.
 2. At session start, read PROGRESS.md and check git status and git diff. If
    they disagree, trust the code and tell me.
 3. BEFORE editing, write in PROGRESS.md: the task, the plan, the files
-   involved and the next step.
-4. AFTER each step, update it. A task isn't done until it's logged.
+   involved and the next step. AFTER each step, update it. A task isn't
+   done until it's logged.
+4. Rewrite PROGRESS.md in place and keep it under 80 lines. Never append a
+   diary and never create HISTORY.md — drop finished/old entries.
 5. Never mark something done or tested unless you ran it. Record the command
    and the result.
 6. Log failed attempts and why, so we don't repeat them.

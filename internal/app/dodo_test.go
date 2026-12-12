@@ -20,6 +20,7 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 		subscriptionID = "sub_test123"
 	)
 	var received dodoCheckoutSessionRequest
+	paymentStatus := "processing"
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer dodo_test_secret" {
 			t.Errorf("unexpected authorization header: %q", r.Header.Get("Authorization"))
@@ -55,12 +56,12 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(dodoPaymentResponse{
 				PaymentID:         paymentID,
 				CheckoutSessionID: stringPointer(sessionID),
-				Status:            "succeeded",
+				SubscriptionID:    subscriptionID,
+				Status:            paymentStatus,
 				TotalAmount:       1500,
 				Currency:          "USD",
 				CreatedAt:         time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
 				Customer:          dodoCustomer{Email: "buyer@example.com", Name: "Buyer"},
-				ProductCart:       []dodoProductItem{{ProductID: "pdt_pro_annual", Quantity: 1}},
 			})
 		default:
 			t.Errorf("unexpected Dodo request: %s %s", r.Method, r.URL.Path)
@@ -103,6 +104,7 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 	if err := app.verifyDodoSubscription(context.Background(), launch.State, subscriptionID); err != nil {
 		t.Fatalf("verify annual Dodo subscription: %v", err)
 	}
+	paymentStatus = "succeeded"
 
 	status, err := app.getDodoCheckoutStatus(context.Background(), launch.State)
 	if err != nil {
@@ -305,7 +307,7 @@ func TestDodoCheckoutDoesNotActivateMismatchedPayment(t *testing.T) {
 		},
 	}
 
-	if err := app.confirmDodoPayment(context.Background(), stateID, paymentID); err == nil {
+	if _, err := app.confirmDodoPayment(context.Background(), stateID, paymentID); err == nil {
 		t.Fatal("expected mismatched customer payment to be rejected")
 	}
 	if app.account.Plan != "free" || len(app.account.Invoices) != 0 {

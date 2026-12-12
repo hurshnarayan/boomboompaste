@@ -40,7 +40,7 @@ Uses `pnpm` (managed via `.mise.toml`). Other tasks: `just web-build`, `just web
 
 ## Dodo Payments sandbox
 
-Create a Pro subscription product in Dodo Payments test mode with a yearly payment frequency and a subscription period longer than one year (the default 20-year period is suitable). Also create a separate one-time Pro Lifetime product. Copy `.env.example` to `.env` and fill in your test API key and product IDs. The `.env` file is gitignored; use your own test key and never commit it.
+Create a Pro subscription product in Dodo Payments test mode with a yearly payment frequency and a subscription period longer than one year (the default 20-year period is suitable). Also create a separate one-time Pro Lifetime product. Copy `.env.example` to `.env` and fill in your test API key and product IDs. The `.env` file is gitignored; use your own test key and never commit it:
 
 ```bash
 mise exec -- just run

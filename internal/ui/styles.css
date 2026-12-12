@@ -3536,9 +3536,9 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .status-chip.active {
-  background: linear-gradient(180deg, rgba(52, 211, 153, 0.28) 0%, rgba(16, 185, 129, 0.20) 100%);
-  border: 1px solid rgba(52, 211, 153, 0.36);
-  color: #A7F3D0;
+  background: linear-gradient(180deg, rgba(125, 180, 252, 0.28) 0%, rgba(43, 118, 235, 0.20) 100%);
+  border: 1px solid rgba(191, 219, 254, 0.42);
+  color: #BFDBFE;
 }
 
 .status-chip.attention {
@@ -3621,10 +3621,48 @@ html:not(.platform-mac) .notch-card.expanded {
 .settings-key-feedback {
   font-size: 11px;
   color: #A7F3D0;
+  transition: opacity 0.4s ease;
+}
+
+.settings-key-feedback.fading {
+  opacity: 0;
+}
+
+#billCheckoutFeedback:not(.err) {
+  color: #93C5FD;
 }
 
 .settings-key-feedback.err {
   color: #FF9A9E;
+}
+
+.bill-checkout-note {
+  align-self: flex-start;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.bill-checkout-note.err {
+  color: rgba(255, 154, 158, 0.72);
+}
+
+.bill-checkout-note::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 2px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8.5 12 2.5 2.5 4.5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8.5 12 2.5 2.5 4.5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.bill-checkout-note.err::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5V13'/%3E%3Cpath d='M12 16.5h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5V13'/%3E%3Cpath d='M12 16.5h.01'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .settings-footnote {

@@ -3629,11 +3629,27 @@ async function openExternalSafe(url) {
   }
 }
 
+let billCheckoutMsgTimer = null;
+let billCheckoutFadeTimer = null;
+
 function setBillingCheckoutMessage(message, isError = false) {
   if (!el.billCheckoutFeedback) return;
-  el.billCheckoutFeedback.textContent = message;
-  el.billCheckoutFeedback.classList.remove("hidden", "err");
-  if (isError) el.billCheckoutFeedback.classList.add("err");
+  const node = el.billCheckoutFeedback;
+  if (billCheckoutMsgTimer) { clearTimeout(billCheckoutMsgTimer); billCheckoutMsgTimer = null; }
+  if (billCheckoutFadeTimer) { clearTimeout(billCheckoutFadeTimer); billCheckoutFadeTimer = null; }
+  node.classList.remove("fading");
+  node.textContent = message;
+  node.classList.remove("hidden", "err");
+  if (!isError) return;
+  node.classList.add("err");
+  billCheckoutMsgTimer = setTimeout(() => {
+    node.classList.add("fading");
+    billCheckoutFadeTimer = setTimeout(() => {
+      node.classList.add("hidden");
+      node.textContent = "";
+      node.classList.remove("fading", "err");
+    }, 400);
+  }, 6000);
 }
 
 async function pollDodoCheckout(stateToken) {
@@ -3643,7 +3659,11 @@ async function pollDodoCheckout(stateToken) {
       const response = await fetch(`/billing/status?state=${encodeURIComponent(stateToken)}`, {
         cache: "no-store",
       });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        const detail = (await response.text()).trim();
+        setBillingCheckoutMessage(detail || `Could not check payment status (${response.status}).`, true);
+        return;
+      }
       const checkout = await response.json();
       if (checkout.status === "succeeded") {
         state.account = checkout.account || await window.bbpGetAccountState();
@@ -3744,6 +3764,11 @@ function formatOtpValue(raw) {
 }
 
 async function startDodoCheckout(plan, button) {
+  if (state.expanded) {
+    window.__setNotchExpanded(false);
+    await window.bbpSetExpanded(false).catch(() => {});
+    await waitForCollapseFlush();
+  }
   if (!state.account?.signedIn) {
     setBillingCheckoutMessage("Sign in before starting checkout.", true);
     setFeedback("err", "Sign in before starting checkout");

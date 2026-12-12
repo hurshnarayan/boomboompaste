@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func newTestAccountApp(t *testing.T) *App {
@@ -119,6 +120,32 @@ func TestLegacyProLifetimePlanMigratesToLifetime(t *testing.T) {
 	a.loadPersistedState()
 	if account := a.GetAccountState(); account.Plan != "lifetime" || account.BillingCycle != "lifetime" {
 		t.Fatalf("expected old one-time Pro account to migrate to Lifetime, got %+v", account)
+	}
+}
+
+func TestLegacyPrepaidAnnualStateIsCleared(t *testing.T) {
+	app := newTestAccountApp(t)
+	saved := persistedState{
+		Account: AccountState{
+			Plan:          "pro",
+			PlanStatus:    "active",
+			BillingCycle:  "year",
+			PlanExpiresAt: time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339),
+		},
+		Settings: defaultAppSettings(app.settings.OutputDir),
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatalf("marshal prior prepaid account state: %v", err)
+	}
+	if err := os.WriteFile(app.stateFilePath(), data, 0o600); err != nil {
+		t.Fatalf("write prior prepaid account state: %v", err)
+	}
+	app.loadPersistedState()
+	account := app.GetAccountState()
+	if account.Plan != "free" || account.PlanStatus != "free" ||
+		account.BillingCycle != "forever" || account.PlanExpiresAt != "" {
+		t.Fatalf("legacy prepaid annual state should be reset: %#v", account)
 	}
 }
 

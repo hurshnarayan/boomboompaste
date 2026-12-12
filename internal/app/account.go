@@ -38,6 +38,7 @@ type AccountState struct {
 	PriceLabel     string        `json:"priceLabel"`
 	BillingCycle   string        `json:"billingCycle"`
 	SubscriptionID string        `json:"subscriptionId,omitempty"`
+	PlanExpiresAt  string        `json:"planExpiresAt,omitempty"`
 	LicenseKey     string        `json:"licenseKey"`
 	DeviceLabel    string        `json:"deviceLabel"`
 	SeatsUsed      int           `json:"seatsUsed"`
@@ -141,6 +142,17 @@ func (a *App) loadPersistedState() {
 			}
 			if acc.Plan == "pro" && acc.BillingCycle == "lifetime" {
 				acc.Plan = "lifetime"
+			}
+			if acc.Plan == "pro" && acc.SubscriptionID == "" && acc.PlanExpiresAt != "" {
+				acc.Plan = "free"
+				acc.PlanStatus = "free"
+				acc.PriceLabel = "$0"
+				acc.BillingCycle = "forever"
+				acc.PlanExpiresAt = ""
+				acc.SeatsUsed = 0
+				acc.SeatsMax = 0
+				acc.PaymentMethod = ""
+				acc.LicenseKey = ""
 			}
 			if saved.Settings.DefaultRule != "" {
 				cfg.DefaultRule = saved.Settings.DefaultRule
@@ -283,6 +295,7 @@ func (a *App) ActivateLicense(rawKey string) (AccountState, error) {
 	a.account.PriceLabel = price
 	a.account.BillingCycle = "lifetime"
 	a.account.SubscriptionID = ""
+	a.account.PlanExpiresAt = ""
 	a.account.LicenseKey = masked
 	a.account.SeatsUsed = 1
 	a.account.SeatsMax = seatsMax

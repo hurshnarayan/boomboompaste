@@ -34,6 +34,7 @@ type pendingDodoCheckout struct {
 	plan                 string
 	productID            string
 	email                string
+	paymentID            string
 	subscriptionID       string
 	subscriptionVerified bool
 	status               string
@@ -47,8 +48,9 @@ type dodoCheckoutLaunch struct {
 }
 
 type dodoCheckoutStatus struct {
-	Status  string        `json:"status"`
-	Account *AccountState `json:"account,omitempty"`
+	Status        string        `json:"status"`
+	Account       *AccountState `json:"account,omitempty"`
+	PaymentStatus string        `json:"-"`
 }
 
 type dodoProductItem struct {
@@ -83,6 +85,7 @@ type dodoCheckoutSessionStatus struct {
 type dodoPaymentResponse struct {
 	PaymentID         string            `json:"payment_id"`
 	CheckoutSessionID *string           `json:"checkout_session_id"`
+	SubscriptionID    string            `json:"subscription_id"`
 	Status            string            `json:"status"`
 	TotalAmount       int64             `json:"total_amount"`
 	Currency          string            `json:"currency"`
@@ -103,6 +106,15 @@ type dodoSubscriptionResponse struct {
 	SubscriptionPeriodInterval string            `json:"subscription_period_interval"`
 	Customer                   dodoCustomer      `json:"customer"`
 	Metadata                   map[string]string `json:"metadata"`
+}
+
+type dodoHTTPError struct {
+	statusCode int
+	message    string
+}
+
+func (e *dodoHTTPError) Error() string {
+	return fmt.Sprintf("Dodo Payments returned HTTP %d: %s", e.statusCode, e.message)
 }
 
 func newDodoPaymentsFromEnv() *dodoPayments {
@@ -208,7 +220,7 @@ func (d *dodoPayments) request(ctx context.Context, method string, endpoint stri
 		if message == "" {
 			message = "request rejected"
 		}
-		return fmt.Errorf("Dodo Payments returned HTTP %d: %s", resp.StatusCode, message)
+		return &dodoHTTPError{statusCode: resp.StatusCode, message: message}
 	}
 	if out == nil {
 		return nil
@@ -363,24 +375,47 @@ func (a *App) getDodoCheckoutStatus(ctx context.Context, state string) (dodoChec
 	if session.ID != copyPending.sessionID {
 		return dodoCheckoutStatus{}, errors.New("Dodo checkout session did not match")
 	}
-	if copyPending.plan == "pro" && !copyPending.subscriptionVerified {
-		return dodoCheckoutStatus{Status: "pending"}, nil
+	paymentStatus := ""
+	if session.PaymentStatus != nil {
+		paymentStatus = strings.ToLower(strings.TrimSpace(*session.PaymentStatus))
 	}
-	if session.PaymentID == nil || *session.PaymentID == "" {
-		return dodoCheckoutStatus{Status: "pending"}, nil
+	switch paymentStatus {
+	case "failed", "declined":
+		a.setPendingDodoStatus(state, "failed")
+		return dodoCheckoutStatus{Status: "failed", PaymentStatus: paymentStatus}, nil
+	case "cancelled", "canceled":
+		a.setPendingDodoStatus(state, "cancelled")
+		return dodoCheckoutStatus{Status: "cancelled", PaymentStatus: paymentStatus}, nil
+	case "expired":
+		a.setPendingDodoStatus(state, "expired")
+		return dodoCheckoutStatus{Status: "expired", PaymentStatus: paymentStatus}, nil
 	}
-	paymentID := *session.PaymentID
-	if session.PaymentStatus == nil || *session.PaymentStatus != "succeeded" {
-		if session.PaymentStatus == nil {
-			return dodoCheckoutStatus{Status: "pending"}, nil
-		}
-		status := strings.ToLower(*session.PaymentStatus)
-		a.setPendingDodoStatus(state, status)
-		return dodoCheckoutStatus{Status: status}, nil
+	paymentID := copyPending.paymentID
+	if session.PaymentID != nil && strings.TrimSpace(*session.PaymentID) != "" {
+		paymentID = strings.TrimSpace(*session.PaymentID)
+	}
+	if paymentID == "" {
+		return dodoCheckoutStatus{Status: "pending", PaymentStatus: paymentStatus}, nil
 	}
 
-	if err := a.confirmDodoPayment(ctx, state, paymentID); err != nil {
+	confirmationStatus, err := a.confirmDodoPayment(ctx, state, paymentID)
+	if err != nil {
 		return dodoCheckoutStatus{}, err
+	}
+	confirmationStatus = strings.ToLower(strings.TrimSpace(confirmationStatus))
+	switch confirmationStatus {
+	case "failed", "declined":
+		a.setPendingDodoStatus(state, "failed")
+		return dodoCheckoutStatus{Status: "failed", PaymentStatus: confirmationStatus}, nil
+	case "cancelled", "canceled":
+		a.setPendingDodoStatus(state, "cancelled")
+		return dodoCheckoutStatus{Status: "cancelled", PaymentStatus: confirmationStatus}, nil
+	case "expired":
+		a.setPendingDodoStatus(state, "expired")
+		return dodoCheckoutStatus{Status: "expired", PaymentStatus: confirmationStatus}, nil
+	case "succeeded":
+	default:
+		return dodoCheckoutStatus{Status: "pending", PaymentStatus: confirmationStatus}, nil
 	}
 	a.mu.RLock()
 	account = a.account
@@ -393,9 +428,107 @@ func (a *App) getDodoCheckoutStatus(ctx context.Context, state string) (dodoChec
 	return dodoCheckoutStatus{Status: status, Account: &account}, nil
 }
 
-func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID string) error {
+func (a *App) resolveDodoCheckoutStatus(ctx context.Context, state string, subscriptionID string) (dodoCheckoutStatus, error) {
+	return a.resolveDodoReturn(ctx, state, subscriptionID, "")
+}
+
+func (a *App) resolveDodoReturn(ctx context.Context, state string, subscriptionID string, paymentID string) (dodoCheckoutStatus, error) {
+	if state == "" {
+		return dodoCheckoutStatus{}, errors.New("checkout was not found or has expired")
+	}
+	if subscriptionID != "" && !validDodoID(subscriptionID) {
+		return dodoCheckoutStatus{}, errors.New("invalid subscription return")
+	}
+	if paymentID != "" && !validDodoID(paymentID) {
+		return dodoCheckoutStatus{}, errors.New("invalid payment return")
+	}
+	a.mu.RLock()
+	pendingExists := a.dodo.pending[state] != nil
+	a.mu.RUnlock()
+	if !pendingExists {
+		if paymentID == "" {
+			return dodoCheckoutStatus{}, errors.New("checkout was not found or has expired")
+		}
+		if err := a.recoverDodoCheckout(ctx, state, paymentID, subscriptionID); err != nil {
+			return dodoCheckoutStatus{}, err
+		}
+	}
+	a.mu.Lock()
+	pending := a.dodo.pending[state]
+	if pending == nil {
+		a.mu.Unlock()
+		return dodoCheckoutStatus{}, errors.New("checkout was not found or has expired")
+	}
+	if subscriptionID != "" {
+		if pending.subscriptionID != "" && pending.subscriptionID != subscriptionID {
+			a.mu.Unlock()
+			return dodoCheckoutStatus{}, errors.New("Dodo subscription did not match this checkout")
+		}
+		pending.subscriptionID = subscriptionID
+	}
+	if paymentID != "" {
+		if pending.paymentID != "" && pending.paymentID != paymentID {
+			a.mu.Unlock()
+			return dodoCheckoutStatus{}, errors.New("Dodo payment did not match this checkout")
+		}
+		pending.paymentID = paymentID
+	}
+	a.mu.Unlock()
+	return a.getDodoCheckoutStatus(ctx, state)
+}
+
+func (a *App) recoverDodoCheckout(ctx context.Context, state string, paymentID string, subscriptionID string) error {
+	payment, err := a.dodo.payment(ctx, paymentID)
+	if err != nil {
+		return err
+	}
+	plan := payment.Metadata["sizzie_plan"]
+	productID, err := a.dodo.productForPlan(plan)
+	if err != nil {
+		return errors.New("checkout was not found or has expired")
+	}
+	hasVerifiedProductReference := containsDodoProduct(payment.ProductCart, productID) ||
+		(plan == "pro" && (payment.SubscriptionID != "" || subscriptionID != ""))
+	if payment.PaymentID != paymentID ||
+		payment.Metadata["sizzie_state"] != state ||
+		payment.CheckoutSessionID == nil ||
+		!validDodoID(*payment.CheckoutSessionID) ||
+		strings.TrimSpace(payment.Customer.Email) == "" ||
+		!hasVerifiedProductReference {
+		return errors.New("Dodo payment does not match this checkout")
+	}
+	if payment.SubscriptionID != "" && subscriptionID != "" && payment.SubscriptionID != subscriptionID {
+		return errors.New("Dodo subscription did not match this checkout")
+	}
+	if payment.SubscriptionID == "" {
+		payment.SubscriptionID = subscriptionID
+	}
+	createdAt := payment.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now()
+	}
+	recovered := &pendingDodoCheckout{
+		state:          state,
+		sessionID:      *payment.CheckoutSessionID,
+		plan:           plan,
+		productID:      productID,
+		email:          strings.ToLower(strings.TrimSpace(payment.Customer.Email)),
+		paymentID:      paymentID,
+		subscriptionID: payment.SubscriptionID,
+		status:         "pending",
+		createdAt:      createdAt,
+	}
+	a.mu.Lock()
+	if a.dodo.pending[state] == nil {
+		a.dodo.pending[state] = recovered
+	}
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID string) (string, error) {
 	if state == "" || !validDodoID(paymentID) {
-		return errors.New("invalid payment return")
+		return "", errors.New("invalid payment return")
 	}
 	a.mu.RLock()
 	pending := a.dodo.pending[state]
@@ -405,47 +538,70 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	}
 	a.mu.RUnlock()
 	if pending == nil || time.Since(expected.createdAt) > dodoCheckoutTTL {
-		return errors.New("checkout was not found or has expired")
+		return "", errors.New("checkout was not found or has expired")
 	}
 	if expected.status == "succeeded" {
-		return nil
+		return "succeeded", nil
 	}
-	if expected.plan == "pro" {
-		if expected.subscriptionID == "" || !expected.subscriptionVerified {
-			return errors.New("Dodo annual subscription has not been verified")
-		}
-		if err := a.verifyDodoSubscription(ctx, state, expected.subscriptionID); err != nil {
-			return err
-		}
-	}
-
 	session, err := a.dodo.checkoutSession(ctx, expected.sessionID)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if session.ID != expected.sessionID || session.PaymentID == nil || *session.PaymentID != paymentID ||
-		session.PaymentStatus == nil || *session.PaymentStatus != "succeeded" {
-		return errors.New("Dodo Payments has not confirmed this payment")
+	if session.ID != expected.sessionID {
+		return "", errors.New("Dodo checkout session did not match this payment")
 	}
 	payment, err := a.dodo.payment(ctx, paymentID)
 	if err != nil {
-		return err
+		var httpErr *dodoHTTPError
+		if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound {
+			return "processing", nil
+		}
+		return "", err
 	}
-	if payment.PaymentID != paymentID || payment.Status != "succeeded" ||
-		payment.CheckoutSessionID == nil || *payment.CheckoutSessionID != expected.sessionID ||
-		strings.ToLower(payment.Customer.Email) != expected.email ||
-		!containsDodoProduct(payment.ProductCart, expected.productID) {
-		return errors.New("Dodo payment does not match this Sizzie checkout")
+	if payment.PaymentID != paymentID || payment.CheckoutSessionID == nil || *payment.CheckoutSessionID != expected.sessionID {
+		return "", errors.New("Dodo payment does not match this Sizzie checkout")
+	}
+	paymentStatus := strings.ToLower(strings.TrimSpace(payment.Status))
+	switch paymentStatus {
+	case "succeeded":
+	case "failed", "declined", "cancelled", "canceled", "expired":
+		return paymentStatus, nil
+	default:
+		return paymentStatus, nil
+	}
+	if strings.ToLower(payment.Customer.Email) != expected.email {
+		return "", errors.New("Dodo payment does not match this Sizzie checkout")
+	}
+	if expected.plan == "pro" {
+		subscriptionID := expected.subscriptionID
+		if subscriptionID == "" {
+			subscriptionID = payment.SubscriptionID
+		}
+		if subscriptionID == "" {
+			return "processing", nil
+		}
+		if payment.SubscriptionID != "" && payment.SubscriptionID != subscriptionID {
+			return "", errors.New("Dodo payment subscription did not match this checkout")
+		}
+		if err := a.verifyDodoSubscription(ctx, state, subscriptionID); err != nil {
+			var httpErr *dodoHTTPError
+			if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound {
+				return "processing", nil
+			}
+			return "", err
+		}
+	} else if !containsDodoProduct(payment.ProductCart, expected.productID) {
+		return "", errors.New("Dodo payment does not match this Sizzie checkout")
 	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	pending = a.dodo.pending[state]
 	if pending == nil {
-		return errors.New("checkout was not found or has expired")
+		return "", errors.New("checkout was not found or has expired")
 	}
 	if pending.status == "succeeded" {
-		return nil
+		return "succeeded", nil
 	}
 	oldAccount := a.account
 	a.account.Plan = pending.plan
@@ -456,6 +612,7 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	a.account.SeatsUsed = 1
 	a.account.SeatsMax = 1
 	a.account.SubscriptionID = ""
+	a.account.PlanExpiresAt = ""
 	switch pending.plan {
 	case "pro":
 		a.account.PriceLabel = "$15"
@@ -484,7 +641,7 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	})
 	if err := a.savePersistedStateLocked(); err != nil {
 		a.account = oldAccount
-		return fmt.Errorf("save activated Sizzie plan: %w", err)
+		return "", fmt.Errorf("save activated Sizzie plan: %w", err)
 	}
 	pending.status = "succeeded"
 	window := a.window
@@ -493,7 +650,7 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 			window.Eval("window.__bbpDodoPaymentCompleted && window.__bbpDodoPaymentCompleted()")
 		}
 	}()
-	return nil
+	return "succeeded", nil
 }
 
 func (a *App) verifyDodoSubscription(ctx context.Context, state string, subscriptionID string) error {
@@ -509,6 +666,9 @@ func (a *App) verifyDodoSubscription(ctx context.Context, state string, subscrip
 	a.mu.RUnlock()
 	if pending == nil || time.Since(expected.createdAt) > dodoCheckoutTTL || expected.plan != "pro" {
 		return errors.New("annual checkout was not found or has expired")
+	}
+	if expected.subscriptionVerified && expected.subscriptionID == subscriptionID {
+		return nil
 	}
 
 	subscription, err := a.dodo.subscription(ctx, subscriptionID)
@@ -620,7 +780,12 @@ func (a *App) handleDodoCheckoutStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	status, err := a.getDodoCheckoutStatus(r.Context(), r.URL.Query().Get("state"))
+	status, err := a.resolveDodoReturn(
+		r.Context(),
+		r.URL.Query().Get("state"),
+		r.URL.Query().Get("subscription_id"),
+		r.URL.Query().Get("payment_id"),
+	)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -634,20 +799,20 @@ func (a *App) handleDodoReturn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := r.URL.Query().Get("state")
+	checkout, verificationErr := a.resolveDodoReturn(
+		r.Context(),
+		state,
+		r.URL.Query().Get("subscription_id"),
+		r.URL.Query().Get("payment_id"),
+	)
 	status := "pending"
-	message := "We are verifying your payment with Dodo Payments."
-	if subscriptionID := r.URL.Query().Get("subscription_id"); subscriptionID != "" {
-		if err := a.verifyDodoSubscription(r.Context(), state, subscriptionID); err != nil {
-			message = "Subscription details are not confirmed yet. Return to Sizzie and check the billing status again."
-		}
-	}
-	if r.URL.Query().Get("payment_id") != "" {
-		if err := a.confirmDodoPayment(r.Context(), state, r.URL.Query().Get("payment_id")); err != nil {
-			message = "Payment is not confirmed yet. Return to Sizzie and check the billing status again."
-		} else {
-			status = "succeeded"
-			message = "Payment confirmed. Your Sizzie plan is active."
-		}
+	message := dodoReturnMessage(status)
+	if verificationErr != nil {
+		status = "error"
+		message = "We could not verify your payment: " + verificationErr.Error()
+	} else {
+		status = dodoReturnStatus(checkout.Status)
+		message = dodoReturnMessage(status)
 	}
 	a.writeDodoReturnPage(w, status, message)
 }
@@ -666,7 +831,7 @@ func (a *App) writeDodoReturnPage(w http.ResponseWriter, status string, message 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 	fmt.Fprintf(w, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sizzie · Checkout</title><style>
@@ -677,11 +842,55 @@ header{height:76px;max-width:1080px;margin:auto;padding:0 28px;display:flex;alig
 main{min-height:calc(100vh - 76px);display:grid;place-items:center;padding:24px}
 .card{width:min(100%%,520px);padding:48px 40px;text-align:center;border:1px solid rgba(255,255,255,.88);border-radius:28px;background:rgba(255,255,255,.7);box-shadow:0 24px 80px rgba(37,76,125,.12),inset 0 1px rgba(255,255,255,.95);backdrop-filter:blur(24px)}
 .eyebrow{font-size:13px;font-weight:650;color:#5d7396}.title{margin:14px 0 10px;font-size:34px;letter-spacing:-.045em}.copy{margin:0;color:#586d8e;line-height:1.55}
+.card[data-status="succeeded"] .title{color:#2b76eb}.card[data-status="error"] .title,.card[data-status="cancelled"] .title{color:#a34848}
 .button{display:inline-flex;margin-top:30px;min-height:44px;align-items:center;justify-content:center;padding:0 24px;border:1px solid rgba(255,255,255,.75);border-radius:999px;color:#10294d;text-decoration:none;font-weight:700;background:linear-gradient(180deg,#c7f1ff,#78bfff 55%%,#599cff);box-shadow:0 8px 20px rgba(62,129,213,.2),inset 0 1px rgba(255,255,255,.9)}
+.actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}.button.secondary{background:rgba(255,255,255,.7)}
+[hidden]{display:none!important}
 @media(max-width:540px){.card{padding:38px 24px}.title{font-size:29px}header{padding:0 18px}}
 </style></head><body><header><span class="brand">Sizzie</span><a class="back" href="/">Back to app ↗</a></header>
-<main><section class="card"><span class="eyebrow">Sizzie checkout</span><h1 class="title">%s</h1><p class="copy">%s</p><a class="button" href="/">Return to Sizzie</a></section></main>
-</body></html>`, html.EscapeString(dodoReturnTitle(status)), html.EscapeString(message))
+<main><section class="card" id="checkoutStatus" data-status="%s"><span class="eyebrow">Sizzie checkout</span><h1 class="title" id="statusTitle" aria-live="polite">%s</h1><p class="copy" id="statusMessage" aria-live="polite">%s</p><div class="actions"><button class="button secondary" id="checkAgain" type="button" hidden>Check again</button><a class="button" href="/">Return to Sizzie</a></div></section></main>
+<script>
+(() => {
+  const card = document.getElementById("checkoutStatus");
+  const title = document.getElementById("statusTitle");
+  const message = document.getElementById("statusMessage");
+  const retry = document.getElementById("checkAgain");
+  const show = (status, heading, copy, canRetry) => {
+    card.dataset.status = status;
+    title.textContent = heading;
+    message.textContent = copy;
+    retry.hidden = !canRetry;
+  };
+  const check = async () => {
+    show("pending", "Confirming your payment…", "We are checking your payment with Dodo Payments.", false);
+    try {
+      const response = await fetch("/billing/status" + window.location.search, {cache: "no-store"});
+      if (!response.ok) {
+        const detail = (await response.text()).trim();
+        throw new Error(detail || "Status request failed (" + response.status + ")");
+      }
+      const result = await response.json();
+      const status = String(result.status || "").toLowerCase();
+      if (status === "succeeded") {
+        show("succeeded", "Payment confirmed.", "Your Sizzie plan is active.", false);
+      } else if (status === "cancelled" || status === "canceled") {
+        show("cancelled", "Checkout cancelled.", "Checkout was cancelled. No payment was confirmed.", false);
+      } else if (status === "failed" || status === "expired" || status === "error") {
+        show("error", "Payment needs attention.", "Dodo could not confirm this payment. Check your billing status in Sizzie before trying again.", false);
+      } else {
+        show("pending", "Confirming your payment…", "We are checking your payment with Dodo Payments. This page will update automatically.", false);
+        window.setTimeout(check, 1800);
+      }
+    } catch (err) {
+      const detail = String(err && err.message ? err.message : "The payment status could not be loaded.");
+      show("error", "We couldn’t verify your payment.", detail + " Check again, or return to Sizzie and check billing status.", true);
+    }
+  };
+  retry.addEventListener("click", check);
+  if (card.dataset.status === "pending") window.setTimeout(check, 500);
+  else if (card.dataset.status === "error") retry.hidden = false;
+})();
+</script></body></html>`, html.EscapeString(status), html.EscapeString(dodoReturnTitle(status)), html.EscapeString(message))
 }
 
 func dodoReturnTitle(status string) string {
@@ -690,8 +899,36 @@ func dodoReturnTitle(status string) string {
 		return "Payment confirmed."
 	case "cancelled":
 		return "Checkout cancelled."
+	case "error":
+		return "Payment needs attention."
 	default:
-		return "Almost there."
+		return "Confirming your payment…"
+	}
+}
+
+func dodoReturnStatus(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "succeeded":
+		return "succeeded"
+	case "cancelled", "canceled":
+		return "cancelled"
+	case "failed", "declined", "expired", "error":
+		return "error"
+	default:
+		return "pending"
+	}
+}
+
+func dodoReturnMessage(status string) string {
+	switch status {
+	case "succeeded":
+		return "Payment confirmed. Your Sizzie plan is active."
+	case "cancelled":
+		return "Checkout was cancelled. No payment was confirmed."
+	case "error":
+		return "Dodo could not confirm this payment. Check your billing status in Sizzie before trying again."
+	default:
+		return "We are checking your payment with Dodo Payments. This page will update automatically."
 	}
 }
 
