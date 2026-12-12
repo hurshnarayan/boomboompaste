@@ -26,6 +26,13 @@
   --text-secondary: rgba(255, 255, 255, 0.56);
   --text-muted: rgba(255, 255, 255, 0.36);
 
+  --cta-blue-light: rgba(125, 180, 252, 0.92);
+  --cta-blue-mid: rgba(76, 146, 248, 0.88);
+  --cta-blue-deep: rgba(43, 118, 235, 0.92);
+  --cta-blue-border: rgba(191, 219, 254, 0.55);
+  --cta-blue-glow: rgba(43, 134, 255, 0.45);
+  --pro-blue-text: #DBEAFE;
+
   --ok: #E4ECFF;
   --err: #FF9A9E;
   --glow-pink: rgba(216, 114, 244, 0.24);
@@ -668,10 +675,10 @@ html:not(.platform-mac) .notch-card.expanded {
 
 /* Glossy HeyClicky pill CTA */
 .glossy-pill-btn {
-  border: 1px solid rgba(191, 219, 254, 0.55);
+  border: 1px solid var(--cta-blue-border);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.12) 40%, rgba(255, 255, 255, 0.04) 72%, rgba(255, 255, 255, 0.1) 100%),
-    linear-gradient(180deg, rgba(125, 180, 252, 0.92) 0%, rgba(76, 146, 248, 0.88) 52%, rgba(43, 118, 235, 0.92) 100%);
+    linear-gradient(180deg, var(--cta-blue-light) 0%, var(--cta-blue-mid) 52%, var(--cta-blue-deep) 100%);
   -webkit-backdrop-filter: blur(8px) saturate(1.2);
   backdrop-filter: blur(8px) saturate(1.2);
   color: rgba(255, 255, 255, 0.96);
@@ -690,7 +697,7 @@ html:not(.platform-mac) .notch-card.expanded {
   flex-shrink: 0;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 6px 20px -10px rgba(43, 134, 255, 0.45);
+    0 6px 20px -10px var(--cta-blue-glow);
   transition: transform 0.12s ease, filter 0.15s ease, opacity 0.15s ease;
 }
 
@@ -3385,6 +3392,16 @@ html:not(.platform-mac) .notch-card.expanded {
     0 10px 26px -20px rgba(43, 134, 255, 0.14);
 }
 
+.settings-card-pro {
+  background:
+    linear-gradient(180deg, rgba(43, 118, 235, 0.13) 0%, rgba(18, 38, 68, 0.24) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.026) 42%, rgba(255, 255, 255, 0.02) 100%);
+  border-color: rgba(125, 180, 252, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(191, 219, 254, 0.08),
+    0 10px 26px -20px rgba(43, 134, 255, 0.28);
+}
+
 .settings-card-grouped {
   padding: 0;
   overflow: hidden;
@@ -3503,6 +3520,18 @@ html:not(.platform-mac) .notch-card.expanded {
   line-height: 1.4;
 }
 
+.settings-card-pro .settings-card-heading,
+.settings-card-pro .settings-row-title,
+.settings-card-pro .settings-price-val {
+  color: var(--pro-blue-text);
+}
+
+.settings-card-pro .settings-muted-copy,
+.settings-card-pro .settings-row-sub,
+.settings-card-pro .settings-price-unit {
+  color: rgba(191, 219, 254, 0.68);
+}
+
 .settings-cta-row {
   display: flex;
   align-items: center;
@@ -3536,9 +3565,12 @@ html:not(.platform-mac) .notch-card.expanded {
 }
 
 .status-chip.active {
-  background: linear-gradient(180deg, rgba(125, 180, 252, 0.28) 0%, rgba(43, 118, 235, 0.20) 100%);
-  border: 1px solid rgba(191, 219, 254, 0.42);
-  color: #BFDBFE;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 100%),
+    linear-gradient(180deg, rgba(125, 180, 252, 0.38) 0%, rgba(43, 118, 235, 0.25) 100%);
+  border: 1px solid rgba(191, 219, 254, 0.48);
+  color: var(--pro-blue-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .status-chip.attention {

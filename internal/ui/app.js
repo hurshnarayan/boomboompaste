@@ -3422,6 +3422,13 @@ function renderAccountAndBilling() {
   const isAnnualPro = isPro && acc.plan === "pro";
   const isLifetime = isPro && acc.plan === "lifetime";
   const isAttention = acc.planStatus === "attention";
+  const accentProCard = (heading) => {
+    if (!heading) return;
+    heading.closest(".settings-card")?.classList.toggle("settings-card-pro", isPro);
+  };
+  accentProCard(el.accPlanTitle);
+  accentProCard(el.billPlanName);
+  accentProCard(el.billActionTitle);
 
   // Topbar Upgrade pill
   if (el.btnTopUpgrade) {
