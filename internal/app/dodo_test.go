@@ -88,6 +88,9 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 	if status.Status != "succeeded" || status.Account == nil || status.Account.Plan != "pro" {
 		t.Fatalf("expected verified Pro activation, got %#v", status)
 	}
+	if status.Account.SeatsMax != 1 {
+		t.Fatalf("expected Pro activation to allow one device, got %d", status.Account.SeatsMax)
+	}
 	if len(received.ProductCart) != 1 || received.ProductCart[0] != (dodoProductItem{ProductID: "pdt_pro", Quantity: 1}) {
 		t.Fatalf("unexpected product cart: %#v", received.ProductCart)
 	}

@@ -429,7 +429,7 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	} else {
 		a.account.PriceLabel = "$15"
 		a.account.SeatsUsed = 1
-		a.account.SeatsMax = 3
+		a.account.SeatsMax = 1
 	}
 	if a.account.Invoices == nil {
 		a.account.Invoices = []InvoiceItem{}

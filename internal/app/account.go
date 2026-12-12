@@ -261,7 +261,7 @@ func (a *App) ActivateLicense(rawKey string) (AccountState, error) {
 
 	plan := "pro"
 	price := "$15"
-	seatsMax := 3
+	seatsMax := 1
 	if strings.HasPrefix(key, "STUDIO-") || strings.HasPrefix(key, "CAFE-") {
 		plan = "studio"
 		price = "$49"

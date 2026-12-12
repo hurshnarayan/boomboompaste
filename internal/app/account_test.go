@@ -60,7 +60,7 @@ func TestLicenseSignOutAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivateLicense failed: %v", err)
 	}
-	if acc.Plan != "pro" || acc.PlanStatus != "active" || acc.SeatsMax != 3 || len(acc.Invoices) != 1 {
+	if acc.Plan != "pro" || acc.PlanStatus != "active" || acc.SeatsMax != 1 || len(acc.Invoices) != 1 {
 		t.Fatalf("unexpected activated plan: %+v", acc)
 	}
 

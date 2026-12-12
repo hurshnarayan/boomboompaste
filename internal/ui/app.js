@@ -3462,7 +3462,7 @@ function renderAccountAndBilling() {
   }
   if (el.accPlanDesc) {
     el.accPlanDesc.textContent = isPro
-      ? `${acc.licenseKey || "Licensed"} · ${acc.seatsUsed || 1} of ${acc.seatsMax || 3} devices active (${acc.deviceLabel || "This Mac/PC"}).`
+      ? `${acc.licenseKey || "Licensed"} · ${acc.seatsUsed || 1} of ${acc.seatsMax || 1} devices active (${acc.deviceLabel || "This Mac/PC"}).`
       : acc.signedIn
         ? `Signed in as ${acc.email}. Upgrade once for 4× GPU Upscayl, Batch Queue & A4 Stitch.`
         : "Sign in with email or upgrade to Pro Lifetime for 4× GPU Upscayl, Batch Queue & A4 Stitch.";
@@ -3500,7 +3500,7 @@ function renderAccountAndBilling() {
   }
   if (el.billPlanSub) {
     el.billPlanSub.textContent = isPro
-      ? `One-time license · ${acc.seatsUsed || 1} of ${acc.seatsMax || 3} devices`
+      ? `One-time license · ${acc.seatsUsed || 1} of ${acc.seatsMax || 1} devices`
       : "Single-image Drop, Fix & Paste runs locally forever.";
   }
   if (el.billPlanPrice) el.billPlanPrice.textContent = acc.priceLabel || "$0";
@@ -3513,8 +3513,8 @@ function renderAccountAndBilling() {
   }
   if (el.billActionSub) {
     el.billActionSub.textContent = isPro
-      ? "Need more seats or want to switch keys? Manage anytime below."
-      : "One-time purchase · 3 devices · UPI, Card, Apple Pay & PayPal.";
+      ? "To change your license key or plan, use the controls below."
+      : "One-time purchase · 1 device · UPI, Card, Apple Pay & PayPal.";
   }
   if (el.btnBillCheckout) {
     el.btnBillCheckout.textContent = isPro ? "Buy 5-Pack" : "Upgrade now";
