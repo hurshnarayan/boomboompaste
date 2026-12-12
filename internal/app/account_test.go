@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,7 +61,8 @@ func TestLicenseSignOutAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivateLicense failed: %v", err)
 	}
-	if acc.Plan != "pro" || acc.PlanStatus != "active" || acc.SeatsMax != 1 || len(acc.Invoices) != 1 {
+	if acc.Plan != "lifetime" || acc.PlanStatus != "active" || acc.BillingCycle != "lifetime" ||
+		acc.PriceLabel != "$50" || acc.SeatsMax != 1 || len(acc.Invoices) != 1 {
 		t.Fatalf("unexpected activated plan: %+v", acc)
 	}
 
@@ -92,6 +94,31 @@ func TestLicenseSignOutAndDelete(t *testing.T) {
 	}
 	if _, err := os.Stat(a.settings.OutputDir); !os.IsNotExist(err) {
 		t.Fatalf("expected output dir removed, stat err: %v", err)
+	}
+}
+
+func TestLegacyProLifetimePlanMigratesToLifetime(t *testing.T) {
+	a := newTestAccountApp(t)
+	saved := persistedState{
+		Account: AccountState{
+			Plan:         "pro",
+			PlanStatus:   "active",
+			BillingCycle: "lifetime",
+			PriceLabel:   "$15",
+		},
+		Settings: defaultAppSettings(a.settings.OutputDir),
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatalf("marshal legacy account state: %v", err)
+	}
+	if err := os.WriteFile(a.stateFilePath(), data, 0o600); err != nil {
+		t.Fatalf("write legacy account state: %v", err)
+	}
+
+	a.loadPersistedState()
+	if account := a.GetAccountState(); account.Plan != "lifetime" || account.BillingCycle != "lifetime" {
+		t.Fatalf("expected old one-time Pro account to migrate to Lifetime, got %+v", account)
 	}
 }
 

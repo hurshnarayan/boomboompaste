@@ -1,4 +1,5 @@
 set shell := ["bash", "-uc"]
+set dotenv-load := true
 
 # Sizzie (Drop. Fix. Paste) task runner
 
@@ -139,11 +140,11 @@ run: install
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$(uname -s)" = "Darwin" ]; then
-        if [ -d "/Applications/Sizzie.app" ]; then
-            open -a "/Applications/Sizzie.app"
-        else
-            open -a "$HOME/Applications/Sizzie.app"
+        app_dir="/Applications/Sizzie.app"
+        if [ ! -x "$app_dir/Contents/MacOS/Sizzie" ]; then
+            app_dir="$HOME/Applications/Sizzie.app"
         fi
+        exec "$app_dir/Contents/MacOS/Sizzie"
     else
         win_local=$(cmd.exe /c "echo %LOCALAPPDATA%" 2>/dev/null | tr -d '\r' | tail -n 1)
         powershell.exe -NoProfile -Command "Start-Process '$win_local\\Sizzie\\Sizzie.exe'" >/dev/null 2>&1

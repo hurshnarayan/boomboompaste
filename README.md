@@ -40,17 +40,13 @@ Uses `pnpm` (managed via `.mise.toml`). Other tasks: `just web-build`, `just web
 
 ## Dodo Payments sandbox
 
-Create one-time Pro Lifetime and Studio 5-Pack products in Dodo Payments test mode, then launch Sizzie with the test API key and product IDs in its environment:
+Create a Pro subscription product in Dodo Payments test mode with a yearly payment frequency and a subscription period longer than one year (the default 20-year period is suitable). Also create a separate one-time Pro Lifetime product. Copy `.env.example` to `.env` and fill in your test API key and product IDs. The `.env` file is gitignored; use your own test key and never commit it.
 
 ```bash
-DODO_PAYMENTS_MODE=test \
-DODO_PAYMENTS_API_KEY=dodo_test_... \
-DODO_PAYMENTS_PRO_PRODUCT_ID=pdt_... \
-DODO_PAYMENTS_STUDIO_PRODUCT_ID=pdt_... \
-./dist/Sizzie.app/Contents/MacOS/Sizzie
+mise exec -- just run
 ```
 
-Sign in to Sizzie, open **Settings → Billing**, and start checkout. Dodo redirects back to the app's local loopback server (`127.0.0.1`); Sizzie verifies the checkout session and payment with Dodo's test API before activating the plan. No public domain or inbound webhook is needed for this desktop test flow. Never commit API keys. Live payments are intentionally disabled in this desktop-only integration; production checkout requires a hosted backend to protect the merchant API key and receive signed webhooks.
+The `just` runner loads `.env` and launches the installed app with those settings. Sign in to Sizzie, open **Settings → Billing**, and choose either plan. Dodo redirects back to the app's local loopback server (`127.0.0.1`); Sizzie verifies the checkout payment and, for annual Pro, confirms the active subscription is billed yearly before activation. This verifies initial test-mode purchases only. Renewal, cancellation, and failed-renewal access must be synchronized by a hosted backend receiving signed Dodo webhooks; live payments remain disabled in the desktop app. No public domain or inbound webhook is needed for local test purchases.
 
 ## Extra Upscayl Models
 

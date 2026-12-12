@@ -30,19 +30,20 @@ type InvoiceItem struct {
 
 // AccountState represents the user's local sign-in and license/billing status.
 type AccountState struct {
-	SignedIn      bool          `json:"signedIn"`
-	Email         string        `json:"email"`
-	DisplayName   string        `json:"displayName"`
-	Plan          string        `json:"plan"`       // "free" | "pro" | "studio"
-	PlanStatus    string        `json:"planStatus"` // "free" | "active" | "attention"
-	PriceLabel    string        `json:"priceLabel"`
-	BillingCycle  string        `json:"billingCycle"`
-	LicenseKey    string        `json:"licenseKey"`
-	DeviceLabel   string        `json:"deviceLabel"`
-	SeatsUsed     int           `json:"seatsUsed"`
-	SeatsMax      int           `json:"seatsMax"`
-	PaymentMethod string        `json:"paymentMethod"`
-	Invoices      []InvoiceItem `json:"invoices"`
+	SignedIn       bool          `json:"signedIn"`
+	Email          string        `json:"email"`
+	DisplayName    string        `json:"displayName"`
+	Plan           string        `json:"plan"`       // "free" | "pro" | "lifetime" | "studio" (legacy)
+	PlanStatus     string        `json:"planStatus"` // "free" | "active" | "attention"
+	PriceLabel     string        `json:"priceLabel"`
+	BillingCycle   string        `json:"billingCycle"`
+	SubscriptionID string        `json:"subscriptionId,omitempty"`
+	LicenseKey     string        `json:"licenseKey"`
+	DeviceLabel    string        `json:"deviceLabel"`
+	SeatsUsed      int           `json:"seatsUsed"`
+	SeatsMax       int           `json:"seatsMax"`
+	PaymentMethod  string        `json:"paymentMethod"`
+	Invoices       []InvoiceItem `json:"invoices"`
 }
 
 // AppSettings stores user-configurable preferences persisted locally.
@@ -137,6 +138,9 @@ func (a *App) loadPersistedState() {
 			}
 			if acc.Invoices == nil {
 				acc.Invoices = []InvoiceItem{}
+			}
+			if acc.Plan == "pro" && acc.BillingCycle == "lifetime" {
+				acc.Plan = "lifetime"
 			}
 			if saved.Settings.DefaultRule != "" {
 				cfg.DefaultRule = saved.Settings.DefaultRule
@@ -259,8 +263,8 @@ func (a *App) ActivateLicense(rawKey string) (AccountState, error) {
 		return AccountState{}, errors.New("enter a valid license key (e.g. SIZ-XXXX-XXXX)")
 	}
 
-	plan := "pro"
-	price := "$15"
+	plan := "lifetime"
+	price := "$50"
 	seatsMax := 1
 	if strings.HasPrefix(key, "STUDIO-") || strings.HasPrefix(key, "CAFE-") {
 		plan = "studio"
@@ -278,6 +282,7 @@ func (a *App) ActivateLicense(rawKey string) (AccountState, error) {
 	a.account.PlanStatus = "active"
 	a.account.PriceLabel = price
 	a.account.BillingCycle = "lifetime"
+	a.account.SubscriptionID = ""
 	a.account.LicenseKey = masked
 	a.account.SeatsUsed = 1
 	a.account.SeatsMax = seatsMax

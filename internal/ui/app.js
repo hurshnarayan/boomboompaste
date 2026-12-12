@@ -240,6 +240,7 @@ const el = {
   billActionTitle: document.getElementById("billActionTitle"),
   billActionSub: document.getElementById("billActionSub"),
   btnBillCheckout: document.getElementById("btnBillCheckout"),
+  btnBillLifetime: document.getElementById("btnBillLifetime"),
   billCheckoutFeedback: document.getElementById("billCheckoutFeedback"),
   btnBillToggleKey: document.getElementById("btnBillToggleKey"),
   billKeyDrawer: document.getElementById("billKeyDrawer"),
@@ -3416,7 +3417,10 @@ function renderAccountAndBilling() {
     autoCopy: true,
     outputDir: "",
   };
-  const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
+  const isPro = acc.planStatus === "active" &&
+    (acc.plan === "pro" || acc.plan === "lifetime" || acc.plan === "studio");
+  const isAnnualPro = isPro && acc.plan === "pro";
+  const isLifetime = isPro && acc.plan === "lifetime";
   const isAttention = acc.planStatus === "attention";
 
   // Topbar Upgrade pill
@@ -3442,7 +3446,7 @@ function renderAccountAndBilling() {
   }
   if (el.sidebarAccountSub) {
     el.sidebarAccountSub.textContent = isPro
-      ? (acc.plan === "studio" ? "Studio 5-Pack" : "Pro · Active")
+      ? (acc.plan === "studio" ? "Studio 5-Pack" : isAnnualPro ? "Pro · Annual" : isLifetime ? "Pro Lifetime" : "Pro · Active")
       : (acc.signedIn ? "Free plan" : "Sign in or upgrade");
   }
 
@@ -3451,7 +3455,7 @@ function renderAccountAndBilling() {
     el.accPlanTitle.textContent = acc.plan === "studio"
       ? "Studio 5-Pack"
       : isPro
-        ? "Pro Lifetime"
+        ? isAnnualPro ? "Pro Annual" : "Pro Lifetime"
         : acc.signedIn
           ? "Free Plan"
           : "Sizzie Free";
@@ -3462,16 +3466,16 @@ function renderAccountAndBilling() {
   }
   if (el.accPlanDesc) {
     el.accPlanDesc.textContent = isPro
-      ? `${acc.licenseKey || "Licensed"} · ${acc.seatsUsed || 1} of ${acc.seatsMax || 1} devices active (${acc.deviceLabel || "This Mac/PC"}).`
+      ? `${isAnnualPro ? "Annual subscription" : acc.licenseKey || "Licensed"} · ${acc.seatsUsed || 1} of ${acc.seatsMax || 1} devices active (${acc.deviceLabel || "This Mac/PC"}).`
       : acc.signedIn
-        ? `Signed in as ${acc.email}. Upgrade once for 4× GPU Upscayl, Batch Queue & A4 Stitch.`
-        : "Sign in with email or upgrade to Pro Lifetime for 4× GPU Upscayl, Batch Queue & A4 Stitch.";
+        ? `Signed in as ${acc.email}. Choose Pro annual or Pro Lifetime for 4× GPU Upscayl, Batch Queue & A4 Stitch.`
+        : "Sign in with email or choose a Pro plan for 4× GPU Upscayl, Batch Queue & A4 Stitch.";
   }
   if (el.btnAccPrimaryCta) {
     el.btnAccPrimaryCta.textContent = isPro
       ? "Manage billing"
       : acc.signedIn
-        ? "Upgrade · $15"
+        ? "View plans"
         : "Sign in";
   }
   if (el.btnAccSecondaryCta) {
@@ -3491,7 +3495,7 @@ function renderAccountAndBilling() {
     el.billPlanName.textContent = acc.plan === "studio"
       ? "Studio 5-Pack"
       : isPro
-        ? "Pro Lifetime"
+        ? isAnnualPro ? "Pro Annual" : "Pro Lifetime"
         : "Free Plan";
   }
   if (el.billPlanBadge) {
@@ -3500,7 +3504,7 @@ function renderAccountAndBilling() {
   }
   if (el.billPlanSub) {
     el.billPlanSub.textContent = isPro
-      ? `One-time license · ${acc.seatsUsed || 1} of ${acc.seatsMax || 1} devices`
+      ? `${isAnnualPro ? "Annual subscription" : "One-time license"} · ${acc.seatsUsed || 1} of ${acc.seatsMax || 1} devices`
       : "Single-image Drop, Fix & Paste runs locally forever.";
   }
   if (el.billPlanPrice) el.billPlanPrice.textContent = acc.priceLabel || "$0";
@@ -3508,16 +3512,23 @@ function renderAccountAndBilling() {
 
   if (el.billActionTitle) {
     el.billActionTitle.textContent = isPro
-      ? `License active (${acc.licenseKey || "Pro"})`
-      : "Unlock Pro Lifetime · $15 (or ₹499)";
+      ? isAnnualPro ? "Pro renews annually" : `License active (${acc.licenseKey || "Pro"})`
+      : "Choose your Pro plan";
   }
   if (el.billActionSub) {
     el.billActionSub.textContent = isPro
-      ? "To change your license key or plan, use the controls below."
-      : "One-time purchase · 1 device · UPI, Card, Apple Pay & PayPal.";
+      ? isAnnualPro
+        ? "Auto-renews yearly · 1 device. Upgrade to Pro Lifetime for a one-time $50 purchase."
+        : "To change your license key or plan, use the controls below."
+      : "Pro is $15/year and auto-renews. Pro Lifetime is $50 once. Each plan is limited to 1 device.";
   }
   if (el.btnBillCheckout) {
-    el.btnBillCheckout.textContent = isPro ? "Buy 5-Pack" : "Upgrade now";
+    el.btnBillCheckout.textContent = "Subscribe · $15/year";
+    el.btnBillCheckout.classList.toggle("hidden", isPro);
+  }
+  if (el.btnBillLifetime) {
+    el.btnBillLifetime.textContent = isAnnualPro ? "Upgrade · $50" : "Pro Lifetime · $50";
+    el.btnBillLifetime.classList.toggle("hidden", isLifetime);
   }
   if (el.btnBillToggleKey) {
     el.btnBillToggleKey.textContent = isPro ? "Change key" : "Enter key";
@@ -3732,6 +3743,41 @@ function formatOtpValue(raw) {
   return digits.length > 3 ? digits.slice(0, 3) + " " + digits.slice(3) : digits;
 }
 
+async function startDodoCheckout(plan, button) {
+  if (!state.account?.signedIn) {
+    setBillingCheckoutMessage("Sign in before starting checkout.", true);
+    setFeedback("err", "Sign in before starting checkout");
+    return;
+  }
+  button.disabled = true;
+  setBillingCheckoutMessage("Creating a secure Dodo Payments checkout…");
+  try {
+    const response = await fetch("/billing/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan }),
+    });
+    if (!response.ok) {
+      throw new Error((await response.text()).trim() || "Could not start checkout");
+    }
+    const checkout = await response.json();
+    if (!checkout.checkoutUrl || !checkout.state) {
+      throw new Error("Dodo Payments returned an incomplete checkout");
+    }
+    if (!window.bbpOpenExternalURL) {
+      throw new Error("Opening checkout is unavailable in this build");
+    }
+    await window.bbpOpenExternalURL(checkout.checkoutUrl);
+    setBillingCheckoutMessage("Checkout opened in your browser. This panel will update when payment is confirmed.");
+    void pollDodoCheckout(checkout.state);
+  } catch (err) {
+    setBillingCheckoutMessage(String(err), true);
+    setFeedback("err", String(err));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function wireSettingsAndAuthEvents() {
   if (el.btnTopUpgrade) {
     el.btnTopUpgrade.addEventListener("click", () => openSettings("billing"));
@@ -3768,7 +3814,8 @@ function wireSettingsAndAuthEvents() {
   if (el.btnAccPrimaryCta) {
     el.btnAccPrimaryCta.addEventListener("click", async () => {
       const acc = state.account || {};
-      const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
+      const isPro = acc.planStatus === "active" &&
+        (acc.plan === "pro" || acc.plan === "lifetime" || acc.plan === "studio");
       if (isPro || acc.signedIn) {
         setSettingsTab("billing");
       } else {
@@ -3779,7 +3826,8 @@ function wireSettingsAndAuthEvents() {
   if (el.btnAccSecondaryCta) {
     el.btnAccSecondaryCta.addEventListener("click", () => {
       const acc = state.account || {};
-      const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
+      const isPro = acc.planStatus === "active" &&
+        (acc.plan === "pro" || acc.plan === "lifetime" || acc.plan === "studio");
       if (isPro) {
         openExternalSafe(CHECKOUT_PRO_URL);
       } else {
@@ -3834,42 +3882,10 @@ function wireSettingsAndAuthEvents() {
   }
 
   // Billing actions
-  if (el.btnBillCheckout) {
-    el.btnBillCheckout.addEventListener("click", async () => {
-      if (!state.account?.signedIn) {
-        setBillingCheckoutMessage("Sign in before starting checkout.", true);
-        setFeedback("err", "Sign in before starting checkout");
-        return;
-      }
-      const plan = state.account.plan === "free" ? "pro" : "studio";
-      el.btnBillCheckout.disabled = true;
-      setBillingCheckoutMessage("Creating a secure Dodo Payments checkout…");
-      try {
-        const response = await fetch("/billing/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plan }),
-        });
-        if (!response.ok) {
-          throw new Error((await response.text()).trim() || "Could not start checkout");
-        }
-        const checkout = await response.json();
-        if (!checkout.checkoutUrl || !checkout.state) {
-          throw new Error("Dodo Payments returned an incomplete checkout");
-        }
-        if (!window.bbpOpenExternalURL) {
-          throw new Error("Opening checkout is unavailable in this build");
-        }
-        await window.bbpOpenExternalURL(checkout.checkoutUrl);
-        setBillingCheckoutMessage("Checkout opened in your browser. This panel will update when payment is confirmed.");
-        void pollDodoCheckout(checkout.state);
-      } catch (err) {
-        setBillingCheckoutMessage(String(err), true);
-        setFeedback("err", String(err));
-      } finally {
-        el.btnBillCheckout.disabled = false;
-      }
-    });
+  for (const [button, plan] of [[el.btnBillCheckout, "pro"], [el.btnBillLifetime, "lifetime"]]) {
+    if (button) {
+      button.addEventListener("click", () => void startDodoCheckout(plan, button));
+    }
   }
   if (el.btnBillToggleKey) {
     el.btnBillToggleKey.addEventListener("click", () => {

@@ -19,23 +19,25 @@ import (
 const dodoCheckoutTTL = 24 * time.Hour
 
 type dodoPayments struct {
-	apiKey        string
-	mode          string
-	baseURL       string
-	proProduct    string
-	studioProduct string
-	client        *http.Client
-	pending       map[string]*pendingDodoCheckout
+	apiKey             string
+	mode               string
+	baseURL            string
+	proAnnualProduct   string
+	proLifetimeProduct string
+	client             *http.Client
+	pending            map[string]*pendingDodoCheckout
 }
 
 type pendingDodoCheckout struct {
-	state     string
-	sessionID string
-	plan      string
-	productID string
-	email     string
-	status    string
-	createdAt time.Time
+	state                string
+	sessionID            string
+	plan                 string
+	productID            string
+	email                string
+	subscriptionID       string
+	subscriptionVerified bool
+	status               string
+	createdAt            time.Time
 }
 
 type dodoCheckoutLaunch struct {
@@ -91,6 +93,18 @@ type dodoPaymentResponse struct {
 	ProductCart       []dodoProductItem `json:"product_cart"`
 }
 
+type dodoSubscriptionResponse struct {
+	SubscriptionID             string            `json:"subscription_id"`
+	ProductID                  string            `json:"product_id"`
+	Status                     string            `json:"status"`
+	PaymentFrequencyCount      int               `json:"payment_frequency_count"`
+	PaymentFrequencyInterval   string            `json:"payment_frequency_interval"`
+	SubscriptionPeriodCount    int               `json:"subscription_period_count"`
+	SubscriptionPeriodInterval string            `json:"subscription_period_interval"`
+	Customer                   dodoCustomer      `json:"customer"`
+	Metadata                   map[string]string `json:"metadata"`
+}
+
 func newDodoPaymentsFromEnv() *dodoPayments {
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv("DODO_PAYMENTS_MODE")))
 	if mode == "" {
@@ -106,13 +120,13 @@ func newDodoPaymentsFromEnv() *dodoPayments {
 		mode = "invalid"
 	}
 	return &dodoPayments{
-		apiKey:        strings.TrimSpace(os.Getenv("DODO_PAYMENTS_API_KEY")),
-		mode:          mode,
-		baseURL:       baseURL,
-		proProduct:    strings.TrimSpace(os.Getenv("DODO_PAYMENTS_PRO_PRODUCT_ID")),
-		studioProduct: strings.TrimSpace(os.Getenv("DODO_PAYMENTS_STUDIO_PRODUCT_ID")),
-		client:        &http.Client{Timeout: 20 * time.Second},
-		pending:       make(map[string]*pendingDodoCheckout),
+		apiKey:             strings.TrimSpace(os.Getenv("DODO_PAYMENTS_API_KEY")),
+		mode:               mode,
+		baseURL:            baseURL,
+		proAnnualProduct:   strings.TrimSpace(os.Getenv("DODO_PAYMENTS_PRO_ANNUAL_PRODUCT_ID")),
+		proLifetimeProduct: strings.TrimSpace(os.Getenv("DODO_PAYMENTS_PRO_LIFETIME_PRODUCT_ID")),
+		client:             &http.Client{Timeout: 20 * time.Second},
+		pending:            make(map[string]*pendingDodoCheckout),
 	}
 }
 
@@ -137,15 +151,15 @@ func (d *dodoPayments) productForPlan(plan string) (string, error) {
 	}
 	switch plan {
 	case "pro":
-		if d.proProduct == "" {
-			return "", errors.New("set DODO_PAYMENTS_PRO_PRODUCT_ID to your Pro Lifetime product ID")
+		if d.proAnnualProduct == "" {
+			return "", errors.New("set DODO_PAYMENTS_PRO_ANNUAL_PRODUCT_ID to your annual Pro subscription product ID")
 		}
-		return d.proProduct, nil
-	case "studio":
-		if d.studioProduct == "" {
-			return "", errors.New("set DODO_PAYMENTS_STUDIO_PRODUCT_ID to your Studio 5-Pack product ID")
+		return d.proAnnualProduct, nil
+	case "lifetime":
+		if d.proLifetimeProduct == "" {
+			return "", errors.New("set DODO_PAYMENTS_PRO_LIFETIME_PRODUCT_ID to your one-time Pro Lifetime product ID")
 		}
-		return d.studioProduct, nil
+		return d.proLifetimeProduct, nil
 	default:
 		return "", errors.New("unknown Sizzie plan")
 	}
@@ -252,6 +266,12 @@ func (d *dodoPayments) payment(ctx context.Context, paymentID string) (dodoPayme
 	return payment, err
 }
 
+func (d *dodoPayments) subscription(ctx context.Context, subscriptionID string) (dodoSubscriptionResponse, error) {
+	var subscription dodoSubscriptionResponse
+	err := d.request(ctx, http.MethodGet, "/subscriptions/"+url.PathEscape(subscriptionID), nil, &subscription)
+	return subscription, err
+}
+
 func newDodoState() (string, error) {
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
@@ -343,6 +363,9 @@ func (a *App) getDodoCheckoutStatus(ctx context.Context, state string) (dodoChec
 	if session.ID != copyPending.sessionID {
 		return dodoCheckoutStatus{}, errors.New("Dodo checkout session did not match")
 	}
+	if copyPending.plan == "pro" && !copyPending.subscriptionVerified {
+		return dodoCheckoutStatus{Status: "pending"}, nil
+	}
 	if session.PaymentID == nil || *session.PaymentID == "" {
 		return dodoCheckoutStatus{Status: "pending"}, nil
 	}
@@ -387,6 +410,14 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	if expected.status == "succeeded" {
 		return nil
 	}
+	if expected.plan == "pro" {
+		if expected.subscriptionID == "" || !expected.subscriptionVerified {
+			return errors.New("Dodo annual subscription has not been verified")
+		}
+		if err := a.verifyDodoSubscription(ctx, state, expected.subscriptionID); err != nil {
+			return err
+		}
+	}
 
 	session, err := a.dodo.checkoutSession(ctx, expected.sessionID)
 	if err != nil {
@@ -422,14 +453,16 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	a.account.BillingCycle = "lifetime"
 	a.account.PaymentMethod = "Dodo Payments"
 	a.account.LicenseKey = ""
-	if pending.plan == "studio" {
-		a.account.PriceLabel = "$49"
-		a.account.SeatsUsed = 1
-		a.account.SeatsMax = 5
-	} else {
+	a.account.SeatsUsed = 1
+	a.account.SeatsMax = 1
+	a.account.SubscriptionID = ""
+	switch pending.plan {
+	case "pro":
 		a.account.PriceLabel = "$15"
-		a.account.SeatsUsed = 1
-		a.account.SeatsMax = 1
+		a.account.BillingCycle = "year"
+		a.account.SubscriptionID = pending.subscriptionID
+	case "lifetime":
+		a.account.PriceLabel = "$50"
 	}
 	if a.account.Invoices == nil {
 		a.account.Invoices = []InvoiceItem{}
@@ -461,6 +494,70 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 		}
 	}()
 	return nil
+}
+
+func (a *App) verifyDodoSubscription(ctx context.Context, state string, subscriptionID string) error {
+	if state == "" || !validDodoID(subscriptionID) {
+		return errors.New("invalid subscription return")
+	}
+	a.mu.RLock()
+	pending := a.dodo.pending[state]
+	var expected pendingDodoCheckout
+	if pending != nil {
+		expected = *pending
+	}
+	a.mu.RUnlock()
+	if pending == nil || time.Since(expected.createdAt) > dodoCheckoutTTL || expected.plan != "pro" {
+		return errors.New("annual checkout was not found or has expired")
+	}
+
+	subscription, err := a.dodo.subscription(ctx, subscriptionID)
+	if err != nil {
+		return err
+	}
+	if subscription.SubscriptionID != subscriptionID ||
+		subscription.ProductID != expected.productID ||
+		strings.ToLower(subscription.Customer.Email) != expected.email ||
+		!strings.EqualFold(subscription.Status, "active") ||
+		!strings.EqualFold(subscription.PaymentFrequencyInterval, "year") ||
+		subscription.PaymentFrequencyCount != 1 ||
+		subscriptionPeriodDays(subscription.SubscriptionPeriodCount, subscription.SubscriptionPeriodInterval) <= 365 {
+		return errors.New("Dodo subscription does not match the annual Sizzie Pro plan")
+	}
+	if metadataState := subscription.Metadata["sizzie_state"]; metadataState != "" && metadataState != state {
+		return errors.New("Dodo subscription state did not match this Sizzie checkout")
+	}
+	if metadataPlan := subscription.Metadata["sizzie_plan"]; metadataPlan != "" && metadataPlan != "pro" {
+		return errors.New("Dodo subscription plan did not match this Sizzie checkout")
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	pending = a.dodo.pending[state]
+	if pending == nil || pending.sessionID != expected.sessionID || pending.status == "cancelled" {
+		return errors.New("annual checkout is no longer active")
+	}
+	pending.subscriptionID = subscriptionID
+	pending.subscriptionVerified = true
+	return nil
+}
+
+func subscriptionPeriodDays(count int, interval string) int64 {
+	if count <= 0 {
+		return 0
+	}
+	switch strings.ToLower(interval) {
+	case "day":
+		return int64(count)
+	case "week":
+		return int64(count) * 7
+	case "month":
+		return int64(count) * 30
+	case "year":
+		return int64(count) * 365
+	default:
+		return 0
+	}
 }
 
 func containsDodoProduct(items []dodoProductItem, productID string) bool {
@@ -539,6 +636,11 @@ func (a *App) handleDodoReturn(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	status := "pending"
 	message := "We are verifying your payment with Dodo Payments."
+	if subscriptionID := r.URL.Query().Get("subscription_id"); subscriptionID != "" {
+		if err := a.verifyDodoSubscription(r.Context(), state, subscriptionID); err != nil {
+			message = "Subscription details are not confirmed yet. Return to Sizzie and check the billing status again."
+		}
+	}
 	if r.URL.Query().Get("payment_id") != "" {
 		if err := a.confirmDodoPayment(r.Context(), state, r.URL.Query().Get("payment_id")); err != nil {
 			message = "Payment is not confirmed yet. Return to Sizzie and check the billing status again."

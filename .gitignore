@@ -1,2 +1,5 @@
 dist/
 .qwen/
+.env
+.env.*
+!.env.example
