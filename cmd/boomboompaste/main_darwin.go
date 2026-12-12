@@ -357,6 +357,10 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			_ = json.Unmarshal(raw[0], &rawURL)
 		}
 		return nil, a.OpenExternalURL(rawURL)
+	case "bbpStartBrowserSignIn":
+		return a.StartBrowserSignIn()
+	case "bbpStartGoogleSignIn":
+		return a.StartGoogleSignIn()
 	case "bbpSetAlwaysOnTop":
 		var onTop bool
 		if len(raw) > 0 {

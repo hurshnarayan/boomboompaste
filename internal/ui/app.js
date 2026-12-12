@@ -45,6 +45,7 @@ const state = {
   bulgeTimer: null,
   attention: false,
   attentionTimer: null,
+  _signInBulge: false,
   splitPct: 50,
   ruleText: "200x230 20-50kb jpg",
 
@@ -703,6 +704,7 @@ function clearDoneBulge() {
     clearTimeout(state.bulgeTimer);
     state.bulgeTimer = null;
   }
+  state._signInBulge = false;
   if (state.bulging) {
     state.bulging = false;
     syncPeekVisuals();
@@ -713,6 +715,10 @@ function triggerDoneBulge(resp) {
   clearAttention();
   clearDoneBulge();
   if (state.expanded) return;
+
+  const mark = el.peekDoneBadge.querySelector(".material-symbols-rounded");
+  if (mark) mark.textContent = "check";
+  el.peekDoneSub.classList.remove("peek-code");
 
   const r = resp.result || {};
   el.peekDoneBadge.classList.toggle("warn", !resp.clipboardCopied);
@@ -736,6 +742,45 @@ function triggerDoneBulge(resp) {
   }, 2100);
 }
 
+function triggerSignInBulge(code) {
+  clearAttention();
+  clearDoneBulge();
+  if (state.expanded) return;
+
+  const mark = el.peekDoneBadge.querySelector(".material-symbols-rounded");
+  if (mark) mark.textContent = "vpn_key";
+  el.peekDoneBadge.classList.add("warn");
+  el.peekDoneTitle.textContent = "Enter code in browser";
+  el.peekDoneSub.classList.add("peek-code");
+  el.peekDoneSub.textContent = code || "";
+
+  state.bulging = true;
+  state._signInBulge = true;
+  syncPeekVisuals();
+}
+
+function showSignInCompleteBulge() {
+  clearAttention();
+  clearDoneBulge();
+  if (state.expanded) return;
+
+  const mark = el.peekDoneBadge.querySelector(".material-symbols-rounded");
+  if (mark) mark.textContent = "check";
+  el.peekDoneBadge.classList.remove("warn");
+  el.peekDoneSub.classList.remove("peek-code");
+  el.peekDoneTitle.textContent = "Sign in complete";
+  el.peekDoneSub.textContent = "Welcome to Sizzie";
+
+  state.bulging = true;
+  syncPeekVisuals();
+
+  state.bulgeTimer = setTimeout(() => {
+    state.bulgeTimer = null;
+    state.bulging = false;
+    syncPeekVisuals();
+  }, 2100);
+}
+
 window.__setNotchExpanded = function (open) {
   const next = !!open;
   const changed = state.expanded !== next;
@@ -743,7 +788,7 @@ window.__setNotchExpanded = function (open) {
   el.notchCard.classList.toggle("expanded", state.expanded);
   document.documentElement.classList.toggle("notch-open", state.expanded);
   if (state.expanded) {
-    clearDoneBulge();
+    if (!state._signInBulge) clearDoneBulge();
     clearAttention();
     state._pendingCopyBulge = null;
     if (changed) soundCue("hover");
@@ -758,6 +803,21 @@ window.__setNotchExpanded = function (open) {
       triggerDoneBulge(pending.resp);
     }
   }
+};
+
+window.__bbpBrowserSignInDone = function () {
+  showSignInCompleteBulge();
+  (async () => {
+    try {
+      if (window.bbpGetAccountState) {
+        state.account = await window.bbpGetAccountState();
+      }
+    } catch (err) {
+      // Keep the current account state if the refresh fails.
+    }
+    renderAccountAndBilling();
+    soundCue("tick");
+  })();
 };
 
 function setPinned(next, syncNative = true) {
@@ -3557,6 +3617,23 @@ async function openExternalSafe(url) {
   }
 }
 
+async function startBrowserSignInSafe() {
+  if (!window.bbpStartBrowserSignIn) {
+    setFeedback("err", "Browser sign-in is unavailable in this build.");
+    return;
+  }
+  try {
+    if (state.expanded) {
+      window.__setNotchExpanded(false);
+      await window.bbpSetExpanded(false).catch(() => {});
+    }
+    const res = await window.bbpStartBrowserSignIn();
+    triggerSignInBulge((res && res.code) || "");
+  } catch (err) {
+    setFeedback("err", String(err));
+  }
+}
+
 async function persistSettingsPatch(patch) {
   if (!window.bbpUpdateSettings) return null;
   const cur = state.appSettings || {
@@ -3640,13 +3717,13 @@ function wireSettingsAndAuthEvents() {
 
   // Account actions
   if (el.btnAccPrimaryCta) {
-    el.btnAccPrimaryCta.addEventListener("click", () => {
+    el.btnAccPrimaryCta.addEventListener("click", async () => {
       const acc = state.account || {};
       const isPro = acc.planStatus === "active" && (acc.plan === "pro" || acc.plan === "studio");
       if (isPro || acc.signedIn) {
         setSettingsTab("billing");
       } else {
-        openAuthModal("email");
+        await startBrowserSignInSafe();
       }
     });
   }
@@ -3671,7 +3748,7 @@ function wireSettingsAndAuthEvents() {
         renderAccountAndBilling();
         soundCue("tick");
       } else {
-        openAuthModal("email");
+        await startBrowserSignInSafe();
       }
     });
   }
