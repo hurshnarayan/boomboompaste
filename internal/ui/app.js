@@ -221,6 +221,7 @@ const el = {
   accPlanTitle: document.getElementById("accPlanTitle"),
   accPlanBadge: document.getElementById("accPlanBadge"),
   accPlanDesc: document.getElementById("accPlanDesc"),
+  accPlanFeedback: document.getElementById("accPlanFeedback"),
   btnAccPrimaryCta: document.getElementById("btnAccPrimaryCta"),
   btnAccSecondaryCta: document.getElementById("btnAccSecondaryCta"),
   btnAccAuthAction: document.getElementById("btnAccAuthAction"),
@@ -254,6 +255,7 @@ const el = {
   billDeviceSub: document.getElementById("billDeviceSub"),
   btnBillEditAccount: document.getElementById("btnBillEditAccount"),
   billInvoicesList: document.getElementById("billInvoicesList"),
+  billInvoiceFeedback: document.getElementById("billInvoiceFeedback"),
 
   prefAutoCopyGroup: document.getElementById("prefAutoCopyGroup"),
   prefDefaultRule: document.getElementById("prefDefaultRule"),
@@ -781,6 +783,30 @@ function showSignInCompleteBulge() {
     state.bulging = false;
     syncPeekVisuals();
   }, 2100);
+}
+
+async function showDownloadSavedBulge(fileName) {
+  clearAttention();
+  clearDoneBulge();
+  window.__setNotchExpanded(false);
+  await window.bbpSuppressHoverUntilExit();
+  await waitForCollapseFlush();
+  window.__setNotchExpanded(false);
+
+  const mark = el.peekDoneBadge.querySelector(".material-symbols-rounded");
+  if (mark) mark.textContent = "download_done";
+  el.peekDoneBadge.classList.remove("warn");
+  el.peekDoneSub.classList.remove("peek-code");
+  el.peekDoneTitle.textContent = "Download saved";
+  el.peekDoneSub.textContent = fileName || "Invoice PDF saved";
+
+  state.bulging = true;
+  syncPeekVisuals();
+  state.bulgeTimer = setTimeout(() => {
+    state.bulgeTimer = null;
+    state.bulging = false;
+    syncPeekVisuals();
+  }, 3000);
 }
 
 window.__setNotchExpanded = function (open) {
@@ -3573,7 +3599,7 @@ function renderAccountAndBilling() {
         </div>
       `;
     } else {
-      el.billInvoicesList.innerHTML = invs.map((inv) => `
+      el.billInvoicesList.innerHTML = invs.map((inv, index) => `
         <div class="settings-row">
           <div class="invoice-left">
             <span class="settings-row-title">${inv.date}</span>
@@ -3581,14 +3607,66 @@ function renderAccountAndBilling() {
           </div>
           <div class="invoice-right">
             <span class="invoice-amount">${inv.amount}</span>
-            <button type="button" class="glossy-pill-btn invoice-dl-btn" data-receipt-url="${inv.receiptUrl || CHECKOUT_PRO_URL}" title="Open receipt">
+            <button type="button" class="glossy-pill-btn invoice-dl-btn" data-invoice-index="${index}" title="Download invoice" aria-label="Download invoice">
               <span class="material-symbols-rounded">arrow_downward</span>
             </button>
           </div>
         </div>
       `).join("");
       el.billInvoicesList.querySelectorAll(".invoice-dl-btn").forEach((btn) => {
-        btn.addEventListener("click", () => openExternalSafe(btn.dataset.receiptUrl || CHECKOUT_PRO_URL));
+        btn.addEventListener("click", async () => {
+          if (!window.bbpDownloadDodoInvoice) {
+            setBillingInlineMessage(
+              el.billInvoiceFeedback,
+              "Invoice downloads aren't available right now. Please try again later.",
+              true,
+            );
+            return;
+          }
+          if (state.pickingFile) return;
+          const reopenBilling = state.expanded;
+          btn.disabled = true;
+          state.pickingFile = true;
+          setBillingInlineMessage(el.billInvoiceFeedback, "");
+          let savedPath = "";
+          let downloadFailed = false;
+          try {
+            const invoice = invs[Number(btn.dataset.invoiceIndex)];
+            if (!invoice) throw new Error("Invoice could not be found.");
+            savedPath = await window.bbpDownloadDodoInvoice(invoice.id);
+          } catch (err) {
+            downloadFailed = !String(err).toLowerCase().includes("cancelled");
+          }
+
+          if (savedPath) {
+            const fileName = String(savedPath).split(/[\\/]/).pop();
+            if (fileName) setBillingInlineMessage(el.billInvoiceFeedback, `Invoice saved as ${fileName}.`);
+            soundCue("copy");
+            await showDownloadSavedBulge(fileName);
+          } else {
+            if (reopenBilling) {
+              try {
+                await window.bbpSetExpanded(true);
+              } catch {
+                downloadFailed = true;
+              }
+            }
+            if (downloadFailed) {
+              setBillingInlineMessage(
+                el.billInvoiceFeedback,
+                "We couldn't download this invoice. Please try again later.",
+                true,
+              );
+            }
+          }
+          state.pickingFile = false;
+          btn.disabled = false;
+          if (savedPath) {
+            window.bbpSetInteractionLock(false);
+          } else {
+            updateInteractionLock();
+          }
+        });
       });
     }
   }
@@ -3648,8 +3726,10 @@ async function openExternalSafe(url) {
 
 let billCheckoutMsgTimer = null;
 let billCheckoutFadeTimer = null;
+const billingInlineMessageTimers = new WeakMap();
+const billingInlineFadeTimers = new WeakMap();
 
-function setBillingCheckoutMessage(message, isError = false) {
+function setBillingCheckoutMessage(message, isError = false, autoDismiss = isError) {
   if (!el.billCheckoutFeedback) return;
   const node = el.billCheckoutFeedback;
   if (billCheckoutMsgTimer) { clearTimeout(billCheckoutMsgTimer); billCheckoutMsgTimer = null; }
@@ -3657,16 +3737,74 @@ function setBillingCheckoutMessage(message, isError = false) {
   node.classList.remove("fading");
   node.textContent = message;
   node.classList.remove("hidden", "err");
-  if (!isError) return;
-  node.classList.add("err");
+  if (isError) node.classList.add("err");
+  if (!autoDismiss) return;
   billCheckoutMsgTimer = setTimeout(() => {
+    billCheckoutMsgTimer = null;
     node.classList.add("fading");
     billCheckoutFadeTimer = setTimeout(() => {
       node.classList.add("hidden");
       node.textContent = "";
       node.classList.remove("fading", "err");
-    }, 400);
+      billCheckoutFadeTimer = null;
+    }, 300);
   }, 6000);
+}
+
+function setBillingInlineMessage(node, message, isError = false) {
+  if (!node) return;
+  const messageTimer = billingInlineMessageTimers.get(node);
+  if (messageTimer) clearTimeout(messageTimer);
+  const fadeTimer = billingInlineFadeTimers.get(node);
+  if (fadeTimer) clearTimeout(fadeTimer);
+  billingInlineMessageTimers.delete(node);
+  billingInlineFadeTimers.delete(node);
+
+  if (!message) {
+    if (node.classList.contains("hidden")) {
+      node.textContent = "";
+      node.classList.remove("err", "fading");
+      return;
+    }
+    node.classList.add("fading");
+    billingInlineFadeTimers.set(node, setTimeout(() => {
+      node.classList.add("hidden");
+      node.textContent = "";
+      node.classList.remove("err", "fading");
+      billingInlineFadeTimers.delete(node);
+    }, 360));
+    return;
+  }
+
+  node.textContent = message;
+  node.classList.remove("hidden");
+  node.classList.toggle("err", isError);
+  node.classList.remove("fading");
+  billingInlineMessageTimers.set(node, setTimeout(() => {
+    node.classList.add("fading");
+    billingInlineFadeTimers.set(node, setTimeout(() => {
+      node.classList.add("hidden");
+      node.textContent = "";
+      node.classList.remove("err", "fading");
+      billingInlineMessageTimers.delete(node);
+      billingInlineFadeTimers.delete(node);
+    }, 360));
+  }, 6000));
+}
+
+async function openDodoCustomerPortal(onError, button) {
+  if (button) button.disabled = true;
+  try {
+    if (!window.bbpCreateDodoCustomerPortalSession || !window.bbpOpenExternalURL) {
+      throw new Error("Billing isn't available right now.");
+    }
+    const portalURL = await window.bbpCreateDodoCustomerPortalSession();
+    await window.bbpOpenExternalURL(portalURL);
+  } catch {
+    onError("We couldn't open the billing page. Please try again later.");
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 async function pollDodoCheckout(stateToken) {
@@ -3677,15 +3815,17 @@ async function pollDodoCheckout(stateToken) {
         cache: "no-store",
       });
       if (!response.ok) {
-        const detail = (await response.text()).trim();
-        setBillingCheckoutMessage(detail || `Could not check payment status (${response.status}).`, true);
+        setBillingCheckoutMessage(
+          "We couldn't confirm your payment yet. Please check Billing again shortly.",
+          true,
+        );
         return;
       }
       const checkout = await response.json();
       if (checkout.status === "succeeded") {
         state.account = checkout.account || await window.bbpGetAccountState();
         renderAccountAndBilling();
-        setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.");
+        setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.", false, true);
         soundCue("copy");
         return;
       }
@@ -3693,8 +3833,11 @@ async function pollDodoCheckout(stateToken) {
         setBillingCheckoutMessage("Checkout was not completed. You can try again.", true);
         return;
       }
-    } catch (err) {
-      setBillingCheckoutMessage(`Checking payment status… ${String(err)}`, true);
+    } catch {
+      setBillingCheckoutMessage(
+        "We couldn't check your payment status. Please check your connection and try again.",
+        true,
+      );
     }
   }
   setBillingCheckoutMessage("Still waiting for payment confirmation. Reopen Billing to check again.", true);
@@ -3705,10 +3848,13 @@ window.__bbpDodoPaymentCompleted = async () => {
   try {
     state.account = await window.bbpGetAccountState();
     renderAccountAndBilling();
-    setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.");
+    setBillingCheckoutMessage("Payment confirmed. Your Sizzie plan is active.", false, true);
     soundCue("copy");
-  } catch (err) {
-    setBillingCheckoutMessage(`Payment completed, but refreshing the account failed: ${String(err)}`, true);
+  } catch {
+    setBillingCheckoutMessage(
+      "Your payment went through, but we couldn't refresh your plan. Restart Sizzie to see the update.",
+      true,
+    );
   }
 };
 
@@ -3797,7 +3943,11 @@ async function startDodoCheckout(plan, button) {
       body: JSON.stringify({ plan }),
     });
     if (!response.ok) {
-      throw new Error((await response.text()).trim() || "Could not start checkout");
+      setBillingCheckoutMessage(
+        "We couldn't start checkout. Please try again later.",
+        true,
+      );
+      return;
     }
     const checkout = await response.json();
     if (!checkout.checkoutUrl || !checkout.state) {
@@ -3809,8 +3959,11 @@ async function startDodoCheckout(plan, button) {
     await window.bbpOpenExternalURL(checkout.checkoutUrl);
     setBillingCheckoutMessage("Checkout opened in your browser. This panel will update when payment is confirmed.");
     void pollDodoCheckout(checkout.state);
-  } catch (err) {
-    setBillingCheckoutMessage(String(err), true);
+  } catch {
+    setBillingCheckoutMessage(
+      "We couldn't start checkout. Please try again later.",
+      true,
+    );
   } finally {
     button.disabled = false;
   }
@@ -3854,7 +4007,13 @@ function wireSettingsAndAuthEvents() {
       const acc = state.account || {};
       const isPro = acc.planStatus === "active" &&
         (acc.plan === "pro" || acc.plan === "lifetime" || acc.plan === "studio");
-      if (isPro || acc.signedIn) {
+      if (isPro && acc.signedIn) {
+        setBillingInlineMessage(el.accPlanFeedback, "");
+        await openDodoCustomerPortal(
+          (message) => setBillingInlineMessage(el.accPlanFeedback, message, true),
+          el.btnAccPrimaryCta,
+        );
+      } else if (acc.signedIn) {
         setSettingsTab("billing");
       } else {
         await startBrowserSignInSafe();
@@ -3958,7 +4117,13 @@ function wireSettingsAndAuthEvents() {
     });
   }
   if (el.btnBillUpdateMethod) {
-    el.btnBillUpdateMethod.addEventListener("click", () => openExternalSafe(CHECKOUT_PRO_URL));
+    el.btnBillUpdateMethod.addEventListener("click", () => {
+      setBillingInlineMessage(el.billCheckoutFeedback, "");
+      void openDodoCustomerPortal(
+        (message) => setBillingInlineMessage(el.billCheckoutFeedback, message, true),
+        el.btnBillUpdateMethod,
+      );
+    });
   }
   if (el.btnBillEditAccount) {
     el.btnBillEditAccount.addEventListener("click", () => openAuthModal("email"));

@@ -120,9 +120,7 @@ func (a *App) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 		displayName = displayNameFromEmail(email)
 	}
 	a.mu.Lock()
-	a.account.SignedIn = true
-	a.account.Email = email
-	a.account.DisplayName = displayName
+	a.setSignedInIdentityLocked(email, displayName)
 	a.account.Plan = "free"
 	if a.account.DeviceLabel == "" {
 		a.account.DeviceLabel = defaultAccountState().DeviceLabel

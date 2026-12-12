@@ -39,7 +39,7 @@ func TestDodoReturnPageRendersStatusAndPolling(t *testing.T) {
 		`data-status="pending"`,
 		"Confirming your payment…",
 		`fetch("/billing/status" + window.location.search`,
-		`const detail = (await response.text()).trim();`,
+		`throw new Error("Payment status request failed");`,
 		`id="checkAgain"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -65,10 +65,53 @@ func TestDodoReturnShowsVerificationError(t *testing.T) {
 	body := recorder.Body.String()
 	for _, want := range []string{
 		`id="checkoutStatus" data-status="error"`,
-		"We could not verify your payment: checkout was not found or has expired",
+		"We couldn&#39;t verify your payment. Please return to Sizzie and check your billing status before trying again.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("return page is missing %q", want)
+		}
+	}
+}
+
+func TestDodoReturnDoesNotShowProviderErrorDetails(t *testing.T) {
+	const stateID = "state_provider_error"
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"This API key requires customers:write permission."}`))
+	}))
+	defer api.Close()
+
+	app := &App{
+		dodo: &dodoPayments{
+			apiKey:  "dodo_test_secret",
+			mode:    "test",
+			baseURL: api.URL,
+			client:  api.Client(),
+			pending: map[string]*pendingDodoCheckout{
+				stateID: {
+					state:     stateID,
+					sessionID: "cks_provider_error",
+					plan:      "pro",
+					productID: "pdt_pro",
+					email:     "buyer@example.com",
+					status:    "pending",
+					createdAt: time.Now(),
+				},
+			},
+		},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/billing/return?state="+stateID, nil)
+	recorder := httptest.NewRecorder()
+
+	app.handleDodoReturn(recorder, request)
+
+	body := recorder.Body.String()
+	if !strings.Contains(body, "We couldn&#39;t verify your payment.") {
+		t.Fatal("return page did not show a plain-language payment error")
+	}
+	for _, technicalDetail := range []string{"403", "customers:write", "API key requires"} {
+		if strings.Contains(body, technicalDetail) {
+			t.Errorf("return page exposed provider detail %q", technicalDetail)
 		}
 	}
 }
@@ -120,7 +163,7 @@ func TestDodoReturnReportsAnnualFailureBeforeSubscriptionLookup(t *testing.T) {
 	app.handleDodoReturn(recorder, request)
 
 	body := recorder.Body.String()
-	if !strings.Contains(body, "Dodo could not confirm this payment") {
+	if !strings.Contains(body, "We couldn&#39;t confirm this payment") {
 		t.Fatal("return page did not report the failed annual payment")
 	}
 	if subscriptionRequests != 0 {
@@ -158,7 +201,7 @@ func TestDodoReturnConfirmsSavedSessionWithoutPaymentIDQuery(t *testing.T) {
 
 	app := &App{
 		configDir: t.TempDir(),
-		account:   AccountState{Plan: "free"},
+		account:   AccountState{SignedIn: true, Email: "buyer@example.com", Plan: "free"},
 		dodo: &dodoPayments{
 			apiKey:  "dodo_test_secret",
 			mode:    "test",
@@ -219,7 +262,7 @@ func TestDodoReturnUsesPaymentIDWhenSessionHasNotCaughtUp(t *testing.T) {
 
 	app := &App{
 		configDir: t.TempDir(),
-		account:   AccountState{Plan: "free"},
+		account:   AccountState{SignedIn: true, Email: "buyer@example.com", Plan: "free"},
 		dodo: &dodoPayments{
 			apiKey:  "dodo_test_secret",
 			mode:    "test",
@@ -289,7 +332,7 @@ func TestDodoReturnRecoversAnnualPaymentButWaitsForSubscription(t *testing.T) {
 
 	app := &App{
 		configDir: t.TempDir(),
-		account:   AccountState{Plan: "free"},
+		account:   AccountState{SignedIn: true, Email: "buyer@example.com", Plan: "free"},
 		dodo: &dodoPayments{
 			apiKey:             "dodo_test_secret",
 			mode:               "test",
@@ -370,7 +413,7 @@ func TestDodoReturnRecoversSubscriptionWithoutPaymentProductCart(t *testing.T) {
 
 	app := &App{
 		configDir: t.TempDir(),
-		account:   AccountState{Plan: "free"},
+		account:   AccountState{SignedIn: true, Email: "buyer@example.com", Plan: "free"},
 		dodo: &dodoPayments{
 			apiKey:             "dodo_test_secret",
 			mode:               "test",

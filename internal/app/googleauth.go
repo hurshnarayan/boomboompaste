@@ -249,9 +249,7 @@ func handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			displayName = displayNameFromEmail(profile.Email)
 		}
 		a.mu.Lock()
-		a.account.SignedIn = true
-		a.account.Email = strings.ToLower(strings.TrimSpace(profile.Email))
-		a.account.DisplayName = displayName
+		a.setSignedInIdentityLocked(strings.ToLower(strings.TrimSpace(profile.Email)), displayName)
 		a.account.Plan = "free"
 		if a.account.DeviceLabel == "" {
 			a.account.DeviceLabel = defaultAccountState().DeviceLabel

@@ -21,16 +21,17 @@ type webviewBridge struct {
 }
 
 func (b *webviewBridge) HWND() unsafe.Pointer              { return b.wv.Window() }
-func (b *webviewBridge) Terminate()                       { b.wv.Terminate() }
-func (b *webviewBridge) Dispatch(fn func())               { b.wv.Dispatch(fn) }
-func (b *webviewBridge) SetCardDimensions(w int, h int)   { b.notch.SetCardDimensions(w, h) }
-func (b *webviewBridge) SetPeekDimensions(w int, h int)   { b.notch.SetPeekDimensions(w, h) }
-func (b *webviewBridge) SetPinned(pinned bool)            { b.notch.SetPinned(pinned) }
-func (b *webviewBridge) SetLocked(locked bool)            { b.notch.SetLocked(locked) }
-func (b *webviewBridge) SetExpanded(open bool)            { b.notch.SetExpanded(open) }
+func (b *webviewBridge) Terminate()                        { b.wv.Terminate() }
+func (b *webviewBridge) Dispatch(fn func())                { b.wv.Dispatch(fn) }
+func (b *webviewBridge) SetCardDimensions(w int, h int)    { b.notch.SetCardDimensions(w, h) }
+func (b *webviewBridge) SetPeekDimensions(w int, h int)    { b.notch.SetPeekDimensions(w, h) }
+func (b *webviewBridge) SetPinned(pinned bool)             { b.notch.SetPinned(pinned) }
+func (b *webviewBridge) SetLocked(locked bool)             { b.notch.SetLocked(locked) }
+func (b *webviewBridge) SetExpanded(open bool)             { b.notch.SetExpanded(open) }
+func (b *webviewBridge) SuppressHoverUntilExit()           { b.notch.SuppressHoverUntilExit() }
 func (b *webviewBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
-func (b *webviewBridge) SetArcZone(w int, h int)             { b.notch.SetArcZone(w, h) }
-func (b *webviewBridge) Eval(js string)                   { b.wv.Dispatch(func() { b.wv.Eval(js) }) }
+func (b *webviewBridge) SetArcZone(w int, h int)           { b.notch.SetArcZone(w, h) }
+func (b *webviewBridge) Eval(js string)                    { b.wv.Dispatch(func() { b.wv.Eval(js) }) }
 
 func main() {
 	// Transparent WebView2 surface; the host window behind it is color-keyed out
@@ -128,6 +129,8 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpWindowMinimize", a.WindowMinimize)
 	_ = w.Bind("bbpWindowClose", a.WindowClose)
 	_ = w.Bind("bbpGetAccountState", a.GetAccountState)
+	_ = w.Bind("bbpCreateDodoCustomerPortalSession", a.CreateDodoCustomerPortalSession)
+	_ = w.Bind("bbpDownloadDodoInvoice", a.DownloadDodoInvoice)
 	_ = w.Bind("bbpSendAuthCode", a.SendAuthCode)
 	_ = w.Bind("bbpVerifyAuthCode", a.VerifyAuthCode)
 	_ = w.Bind("bbpActivateLicense", a.ActivateLicense)
@@ -140,5 +143,6 @@ func bindAll(w webview2.WebView, a *app.App) {
 	_ = w.Bind("bbpSetPeekSize", a.SetPeekSize)
 	_ = w.Bind("bbpSetInteractionLock", a.SetInteractionLock)
 	_ = w.Bind("bbpSetExpanded", a.SetExpanded)
+	_ = w.Bind("bbpSuppressHoverUntilExit", a.SuppressHoverUntilExit)
 	_ = w.Bind("bbpSetOverlayInteractive", a.SetOverlayInteractive)
 }

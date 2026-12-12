@@ -22,6 +22,7 @@ const defaultRuleText = "200x230 20-50kb jpg"
 // InvoiceItem describes a purchase or billing receipt row in the Billing settings view.
 type InvoiceItem struct {
 	ID         string `json:"id"`
+	PaymentID  string `json:"paymentId,omitempty"`
 	Date       string `json:"date"`
 	Status     string `json:"status"` // "paid" | "due"
 	Amount     string `json:"amount"`
@@ -38,6 +39,7 @@ type AccountState struct {
 	PriceLabel     string        `json:"priceLabel"`
 	BillingCycle   string        `json:"billingCycle"`
 	SubscriptionID string        `json:"subscriptionId,omitempty"`
+	DodoCustomerID string        `json:"dodoCustomerId,omitempty"`
 	PlanExpiresAt  string        `json:"planExpiresAt,omitempty"`
 	LicenseKey     string        `json:"licenseKey"`
 	DeviceLabel    string        `json:"deviceLabel"`
@@ -93,6 +95,17 @@ func defaultAccountState() AccountState {
 		PaymentMethod: "",
 		Invoices:      []InvoiceItem{},
 	}
+}
+
+func (a *App) setSignedInIdentityLocked(email string, displayName string) {
+	if !strings.EqualFold(strings.TrimSpace(a.account.Email), strings.TrimSpace(email)) {
+		a.account.DodoCustomerID = ""
+		a.account.SubscriptionID = ""
+		a.account.Invoices = []InvoiceItem{}
+	}
+	a.account.SignedIn = true
+	a.account.Email = email
+	a.account.DisplayName = displayName
 }
 
 func defaultAppSettings(outDir string) AppSettings {
@@ -255,9 +268,7 @@ func (a *App) VerifyAuthCode(rawEmail string, rawCode string) (AccountState, err
 	}
 
 	a.pendingAuth = nil
-	a.account.SignedIn = true
-	a.account.Email = email
-	a.account.DisplayName = displayNameFromEmail(email)
+	a.setSignedInIdentityLocked(email, displayNameFromEmail(email))
 	if a.account.DeviceLabel == "" {
 		a.account.DeviceLabel = defaultAccountState().DeviceLabel
 	}

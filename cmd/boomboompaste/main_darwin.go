@@ -50,17 +50,18 @@ type macWindowBridge struct {
 	notch *winui.NotchController
 }
 
-func (b *macWindowBridge) HWND() unsafe.Pointer            { return b.wv.HWND() }
-func (b *macWindowBridge) Terminate()                     { b.wv.Terminate() }
-func (b *macWindowBridge) Dispatch(fn func())             { b.wv.Dispatch(fn) }
-func (b *macWindowBridge) SetCardDimensions(w int, h int) { b.notch.SetCardDimensions(w, h) }
-func (b *macWindowBridge) SetPeekDimensions(w int, h int) { b.notch.SetPeekDimensions(w, h) }
-func (b *macWindowBridge) SetPinned(pinned bool)          { b.notch.SetPinned(pinned) }
-func (b *macWindowBridge) SetLocked(locked bool)          { b.notch.SetLocked(locked) }
-func (b *macWindowBridge) SetExpanded(open bool)          { b.notch.SetExpanded(open) }
+func (b *macWindowBridge) HWND() unsafe.Pointer              { return b.wv.HWND() }
+func (b *macWindowBridge) Terminate()                        { b.wv.Terminate() }
+func (b *macWindowBridge) Dispatch(fn func())                { b.wv.Dispatch(fn) }
+func (b *macWindowBridge) SetCardDimensions(w int, h int)    { b.notch.SetCardDimensions(w, h) }
+func (b *macWindowBridge) SetPeekDimensions(w int, h int)    { b.notch.SetPeekDimensions(w, h) }
+func (b *macWindowBridge) SetPinned(pinned bool)             { b.notch.SetPinned(pinned) }
+func (b *macWindowBridge) SetLocked(locked bool)             { b.notch.SetLocked(locked) }
+func (b *macWindowBridge) SetExpanded(open bool)             { b.notch.SetExpanded(open) }
+func (b *macWindowBridge) SuppressHoverUntilExit()           { b.notch.SuppressHoverUntilExit() }
 func (b *macWindowBridge) SetOverlayInteractive(active bool) { b.notch.SetOverlayInteractive(active) }
-func (b *macWindowBridge) SetArcZone(w int, h int)             { b.notch.SetArcZone(w, h) }
-func (b *macWindowBridge) Eval(js string)                 { b.wv.Eval(js) }
+func (b *macWindowBridge) SetArcZone(w int, h int)           { b.notch.SetArcZone(w, h) }
+func (b *macWindowBridge) Eval(js string)                    { b.wv.Eval(js) }
 
 func main() {
 	setupLogFile()
@@ -318,6 +319,14 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 		return nil, nil
 	case "bbpGetAccountState":
 		return a.GetAccountState(), nil
+	case "bbpCreateDodoCustomerPortalSession":
+		return a.CreateDodoCustomerPortalSession()
+	case "bbpDownloadDodoInvoice":
+		var invoiceID string
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw[0], &invoiceID)
+		}
+		return a.DownloadDodoInvoice(invoiceID)
 	case "bbpSendAuthCode":
 		var email string
 		if len(raw) > 0 {
@@ -401,6 +410,9 @@ func dispatchCall(a *app.App, name string, argsJSON string) (any, error) {
 			_ = json.Unmarshal(raw[0], &open)
 		}
 		a.SetExpanded(open)
+		return nil, nil
+	case "bbpSuppressHoverUntilExit":
+		a.SuppressHoverUntilExit()
 		return nil, nil
 	case "bbpSetOverlayInteractive":
 		var active bool

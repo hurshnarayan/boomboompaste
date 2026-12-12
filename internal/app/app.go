@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -114,6 +115,7 @@ type WindowBridge interface {
 	SetPinned(pinned bool)
 	SetLocked(locked bool)
 	SetExpanded(open bool)
+	SuppressHoverUntilExit()
 	SetOverlayInteractive(active bool)
 	SetArcZone(w int, h int)
 	// Eval runs JavaScript in the page; safe to call from any goroutine.
@@ -122,21 +124,21 @@ type WindowBridge interface {
 
 // App coordinates image state, processing, clipboard, and native window actions.
 type App struct {
-	mu          sync.RWMutex
-	upscaler    *upscayl.Runner
-	processor   *pipeline.Processor
-	window      WindowBridge
-	baseURL     string
-	server      *http.Server
-	sourceBytes []byte
-	sourceName  string
-	sourcePrev  []byte
-	frontBytes  []byte
-	frontName   string
-	frontPrev   []byte
-	backBytes   []byte
-	backName    string
-	backPrev    []byte
+	mu            sync.RWMutex
+	upscaler      *upscayl.Runner
+	processor     *pipeline.Processor
+	window        WindowBridge
+	baseURL       string
+	server        *http.Server
+	sourceBytes   []byte
+	sourceName    string
+	sourcePrev    []byte
+	frontBytes    []byte
+	frontName     string
+	frontPrev     []byte
+	backBytes     []byte
+	backName      string
+	backPrev      []byte
 	lastResult    *pipeline.Result
 	lastPrev      []byte
 	beforePrev    []byte
@@ -680,6 +682,57 @@ func (a *App) SaveAs() (string, error) {
 	return dest, nil
 }
 
+// DownloadDodoInvoice saves a customer's Dodo invoice PDF through the native save dialog.
+func (a *App) DownloadDodoInvoice(invoiceID string) (string, error) {
+	if !validDodoID(invoiceID) {
+		return "", errors.New("invalid invoice ID")
+	}
+	a.mu.RLock()
+	account := a.account
+	window := a.window
+	var invoice InvoiceItem
+	found := false
+	for _, item := range account.Invoices {
+		if item.ID == invoiceID {
+			invoice = item
+			found = true
+			break
+		}
+	}
+	a.mu.RUnlock()
+	if !account.SignedIn {
+		return "", errors.New("sign in before downloading invoices")
+	}
+	if !found {
+		return "", errors.New("invoice does not belong to the signed-in account")
+	}
+	if a.dodo == nil {
+		return "", errors.New("Dodo Payments is not configured")
+	}
+	paymentID, err := a.dodo.paymentIDForInvoice(context.Background(), invoice)
+	if err != nil {
+		return "", err
+	}
+	pdf, err := a.dodo.paymentInvoicePDF(context.Background(), paymentID)
+	if err != nil {
+		return "", fmt.Errorf("download Dodo invoice: %w", err)
+	}
+	var hwnd unsafe.Pointer
+	if window != nil {
+		hwnd = window.HWND()
+		window.SetLocked(false)
+		window.SetExpanded(false)
+	}
+	dest, ok := winui.PickSavePDFFile(hwnd, "Sizzie-invoice.pdf")
+	if !ok {
+		return "", errors.New("cancelled")
+	}
+	if err := os.WriteFile(dest, pdf, 0o644); err != nil {
+		return "", fmt.Errorf("save invoice PDF: %w", err)
+	}
+	return dest, nil
+}
+
 // RevealOutput opens Explorer at the processed file.
 func (a *App) RevealOutput() error {
 	a.mu.RLock()
@@ -761,6 +814,15 @@ func (a *App) SetExpanded(open bool) {
 	a.mu.RUnlock()
 	if w != nil {
 		w.SetExpanded(open)
+	}
+}
+
+func (a *App) SuppressHoverUntilExit() {
+	a.mu.RLock()
+	w := a.window
+	a.mu.RUnlock()
+	if w != nil {
+		w.SuppressHoverUntilExit()
 	}
 }
 

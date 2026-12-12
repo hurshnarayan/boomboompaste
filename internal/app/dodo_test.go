@@ -49,7 +49,7 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 				PaymentFrequencyInterval:   "Year",
 				SubscriptionPeriodCount:    20,
 				SubscriptionPeriodInterval: "Year",
-				Customer:                   dodoCustomer{Email: "buyer@example.com"},
+				Customer:                   dodoCustomer{CustomerID: "cus_test123", Email: "buyer@example.com"},
 				Metadata:                   received.Metadata,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/payments/"+paymentID:
@@ -61,7 +61,7 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 				TotalAmount:       1500,
 				Currency:          "USD",
 				CreatedAt:         time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
-				Customer:          dodoCustomer{Email: "buyer@example.com", Name: "Buyer"},
+				Customer:          dodoCustomer{CustomerID: "cus_test123", Email: "buyer@example.com", Name: "Buyer"},
 			})
 		default:
 			t.Errorf("unexpected Dodo request: %s %s", r.Method, r.URL.Path)
@@ -120,6 +120,9 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 		status.Account.SubscriptionID != subscriptionID {
 		t.Fatalf("expected annual Pro subscription details, got %#v", status.Account)
 	}
+	if status.Account.DodoCustomerID != "cus_test123" {
+		t.Fatalf("expected Dodo customer ID to be saved, got %q", status.Account.DodoCustomerID)
+	}
 	if len(received.ProductCart) != 1 || received.ProductCart[0] != (dodoProductItem{ProductID: "pdt_pro_annual", Quantity: 1}) {
 		t.Fatalf("unexpected product cart: %#v", received.ProductCart)
 	}
@@ -127,7 +130,7 @@ func TestDodoCheckoutStatusActivatesOnlyVerifiedPayment(t *testing.T) {
 		!strings.HasSuffix(received.ReturnURL, url.QueryEscape(launch.State)) {
 		t.Fatalf("unexpected local callback URL: %q", received.ReturnURL)
 	}
-	if got := app.account.Invoices; len(got) != 1 || got[0].Status != "paid" {
+	if got := app.account.Invoices; len(got) != 1 || got[0].Status != "paid" || got[0].PaymentID != paymentID {
 		t.Fatalf("expected a paid invoice, got %#v", got)
 	}
 	if _, err := os.Stat(filepath.Join(app.configDir, "state.json")); err != nil {

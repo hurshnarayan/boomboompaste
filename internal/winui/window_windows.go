@@ -89,37 +89,37 @@ const (
 )
 
 var (
-	user32                  = syscall.NewLazyDLL("user32.dll")
-	gdi32                   = syscall.NewLazyDLL("gdi32.dll")
-	dwmapi                  = syscall.NewLazyDLL("dwmapi.dll")
-	comdlg32                = syscall.NewLazyDLL("comdlg32.dll")
-	procGetWindowLongPtrW   = user32.NewProc("GetWindowLongPtrW")
-	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
-	procSetLayeredAttr      = user32.NewProc("SetLayeredWindowAttributes")
-	procSetWindowPos        = user32.NewProc("SetWindowPos")
-	procRedrawWindow        = user32.NewProc("RedrawWindow")
-	procRegisterHotKey      = user32.NewProc("RegisterHotKey")
-	procUnregisterHotKey    = user32.NewProc("UnregisterHotKey")
-	procGetGUIThreadInfo    = user32.NewProc("GetGUIThreadInfo")
-	procIsChild             = user32.NewProc("IsChild")
-	procCallWindowProcW     = user32.NewProc("CallWindowProcW")
-	procGetClientRect       = user32.NewProc("GetClientRect")
-	procFillRect            = user32.NewProc("FillRect")
-	procCreateSolidBrush    = gdi32.NewProc("CreateSolidBrush")
-	procCreateRoundRectRgn  = gdi32.NewProc("CreateRoundRectRgn")
-	procFillRgn             = gdi32.NewProc("FillRgn")
-	procDeleteObject        = gdi32.NewProc("DeleteObject")
-	procGetWindowRect       = user32.NewProc("GetWindowRect")
-	procGetCursorPos        = user32.NewProc("GetCursorPos")
-	procReleaseCapture      = user32.NewProc("ReleaseCapture")
-	procSendMessageW        = user32.NewProc("SendMessageW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
-	procSystemParametersW   = user32.NewProc("SystemParametersInfoW")
-	procDwmSetWindowAttr    = dwmapi.NewProc("DwmSetWindowAttribute")
-	procDwmExtendFrame      = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
-	procGetOpenFileNameW    = comdlg32.NewProc("GetOpenFileNameW")
-	procGetSaveFileNameW    = comdlg32.NewProc("GetSaveFileNameW")
+	user32                 = syscall.NewLazyDLL("user32.dll")
+	gdi32                  = syscall.NewLazyDLL("gdi32.dll")
+	dwmapi                 = syscall.NewLazyDLL("dwmapi.dll")
+	comdlg32               = syscall.NewLazyDLL("comdlg32.dll")
+	procGetWindowLongPtrW  = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW  = user32.NewProc("SetWindowLongPtrW")
+	procSetLayeredAttr     = user32.NewProc("SetLayeredWindowAttributes")
+	procSetWindowPos       = user32.NewProc("SetWindowPos")
+	procRedrawWindow       = user32.NewProc("RedrawWindow")
+	procRegisterHotKey     = user32.NewProc("RegisterHotKey")
+	procUnregisterHotKey   = user32.NewProc("UnregisterHotKey")
+	procGetGUIThreadInfo   = user32.NewProc("GetGUIThreadInfo")
+	procIsChild            = user32.NewProc("IsChild")
+	procCallWindowProcW    = user32.NewProc("CallWindowProcW")
+	procGetClientRect      = user32.NewProc("GetClientRect")
+	procFillRect           = user32.NewProc("FillRect")
+	procCreateSolidBrush   = gdi32.NewProc("CreateSolidBrush")
+	procCreateRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
+	procFillRgn            = gdi32.NewProc("FillRgn")
+	procDeleteObject       = gdi32.NewProc("DeleteObject")
+	procGetWindowRect      = user32.NewProc("GetWindowRect")
+	procGetCursorPos       = user32.NewProc("GetCursorPos")
+	procReleaseCapture     = user32.NewProc("ReleaseCapture")
+	procSendMessageW       = user32.NewProc("SendMessageW")
+	procShowWindow         = user32.NewProc("ShowWindow")
+	procGetDpiForWindow    = user32.NewProc("GetDpiForWindow")
+	procSystemParametersW  = user32.NewProc("SystemParametersInfoW")
+	procDwmSetWindowAttr   = dwmapi.NewProc("DwmSetWindowAttribute")
+	procDwmExtendFrame     = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
+	procGetOpenFileNameW   = comdlg32.NewProc("GetOpenFileNameW")
+	procGetSaveFileNameW   = comdlg32.NewProc("GetSaveFileNameW")
 )
 
 type margins struct {
@@ -169,29 +169,30 @@ type openFileNameW struct {
 
 // NotchController manages top-edge hover detection and click-through toggling.
 type NotchController struct {
-	mu            sync.Mutex
-	hwnd          uintptr
-	canvasW       int
-	canvasH       int
-	notchW        int
-	notchH        int
-	cardW         int
-	cardH         int
-	wingW         int
-	wingH         int
-	topOffset     int
-	expanded           bool
-	pinned             bool
-	locked             bool
-	overlayInteractive bool
-	clickThrough       bool
-	plateW        int // logical size of the painted hit plate; 0 = none
-	plateH        int
-	plateGen      int
-	origWndProc   uintptr
-	keyBrush      uintptr
-	plateBrush    uintptr
-	pasteHotkey   bool
+	mu                     sync.Mutex
+	hwnd                   uintptr
+	canvasW                int
+	canvasH                int
+	notchW                 int
+	notchH                 int
+	cardW                  int
+	cardH                  int
+	wingW                  int
+	wingH                  int
+	topOffset              int
+	expanded               bool
+	suppressHoverUntilExit bool
+	pinned                 bool
+	locked                 bool
+	overlayInteractive     bool
+	clickThrough           bool
+	plateW                 int // logical size of the painted hit plate; 0 = none
+	plateH                 int
+	plateGen               int
+	origWndProc            uintptr
+	keyBrush               uintptr
+	plateBrush             uintptr
+	pasteHotkey            bool
 	// OnPasteHotkey runs on the UI thread when Ctrl+V is pressed while the cursor
 	// is over the open card and another app has keyboard focus.
 	OnPasteHotkey func()
@@ -478,6 +479,13 @@ func (nc *NotchController) SetExpanded(open bool) {
 	})
 }
 
+func (nc *NotchController) SuppressHoverUntilExit() {
+	nc.mu.Lock()
+	nc.suppressHoverUntilExit = true
+	nc.mu.Unlock()
+	nc.SetExpanded(false)
+}
+
 func (nc *NotchController) setClickThrough(passThrough bool) {
 	nc.mu.Lock()
 	if nc.clickThrough == passThrough {
@@ -531,6 +539,7 @@ func (nc *NotchController) pollLoop() {
 			pinned := nc.pinned
 			locked := nc.locked
 			overlay := nc.overlayInteractive
+			suppressHoverUntilExit := nc.suppressHoverUntilExit
 			notchW := int32(uintptr(nc.notchW) * uintptr(dpi) / 96)
 			notchH := int32(uintptr(nc.notchH) * uintptr(dpi) / 96)
 			cardW := int32(uintptr(nc.cardW) * uintptr(dpi) / 96)
@@ -551,7 +560,12 @@ func (nc *NotchController) pollLoop() {
 			if !exp {
 				nc.dispatch(func() { nc.setPasteHotkey(false) })
 				leaveSince = time.Time{}
-				if inNotch {
+				if suppressHoverUntilExit && !inNotch {
+					nc.mu.Lock()
+					nc.suppressHoverUntilExit = false
+					nc.mu.Unlock()
+				}
+				if inNotch && !suppressHoverUntilExit {
 					nc.SetExpanded(true)
 				}
 			} else {
@@ -635,6 +649,33 @@ func PickSaveImageFile(hwnd unsafe.Pointer, suggestedName string, ext string) (s
 	filter := utf16Filter(strings.ToUpper(cleanExt)+" Image (*."+cleanExt+")", "*."+cleanExt, "All Files (*.*)", "*.*")
 	title, _ := syscall.UTF16PtrFromString("Save Processed Image")
 	defExt, _ := syscall.UTF16PtrFromString(cleanExt)
+
+	ofn := openFileNameW{
+		LStructSize: uint32(unsafe.Sizeof(openFileNameW{})),
+		HwndOwner:   uintptr(hwnd),
+		LpstrFilter: &filter[0],
+		LpstrFile:   &buf[0],
+		NMaxFile:    uint32(len(buf)),
+		LpstrTitle:  title,
+		LpstrDefExt: defExt,
+		Flags:       ofnOverwrite | ofnPathMustExist | ofnNoChangeDir,
+	}
+	ret, _, _ := procGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
+	if ret == 0 {
+		return "", false
+	}
+	return syscall.UTF16ToString(buf), true
+}
+
+func PickSavePDFFile(hwnd unsafe.Pointer, suggestedName string) (string, bool) {
+	buf := make([]uint16, 1024)
+	if suggestedName != "" {
+		u := utf16.Encode([]rune(suggestedName))
+		copy(buf, u)
+	}
+	filter := utf16Filter("PDF Files (*.pdf)", "*.pdf", "All Files (*.*)", "*.*")
+	title, _ := syscall.UTF16PtrFromString("Save Invoice PDF")
+	defExt, _ := syscall.UTF16PtrFromString("pdf")
 
 	ofn := openFileNameW{
 		LStructSize: uint32(unsafe.Sizeof(openFileNameW{})),

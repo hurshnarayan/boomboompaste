@@ -55,6 +55,29 @@ func TestEmailAuthLifecycle(t *testing.T) {
 	}
 }
 
+func TestSigningIntoDifferentAccountClearsDodoBillingIdentity(t *testing.T) {
+	a := newTestAccountApp(t)
+	a.account = AccountState{
+		SignedIn:       true,
+		Email:          "previous@example.com",
+		DodoCustomerID: "cus_previous123",
+		SubscriptionID: "sub_previous123",
+		Invoices:       []InvoiceItem{{ID: "inv_previous123"}},
+	}
+
+	challenge, err := a.SendAuthCode("next@example.com")
+	if err != nil {
+		t.Fatalf("SendAuthCode failed: %v", err)
+	}
+	account, err := a.VerifyAuthCode("next@example.com", challenge.DemoCode)
+	if err != nil {
+		t.Fatalf("VerifyAuthCode failed: %v", err)
+	}
+	if account.DodoCustomerID != "" || account.SubscriptionID != "" || len(account.Invoices) != 0 {
+		t.Fatalf("expected old Dodo billing identity to be cleared, got: %+v", account)
+	}
+}
+
 func TestLicenseSignOutAndDelete(t *testing.T) {
 	a := newTestAccountApp(t)
 

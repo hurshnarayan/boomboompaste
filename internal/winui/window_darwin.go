@@ -110,7 +110,7 @@ func NewNotchWebView(title string, canvasW int, canvasH int, onInvoke InvokeFunc
 }
 
 func (w *WebViewWindow) HWND() unsafe.Pointer { return w.ptr }
-func (w *WebViewWindow) Terminate()          { C.bbpTerminateApp() }
+func (w *WebViewWindow) Terminate()           { C.bbpTerminateApp() }
 
 func (w *WebViewWindow) Dispatch(fn func()) {
 	if fn == nil {
@@ -158,10 +158,14 @@ func NewNotchController(hwnd unsafe.Pointer, _ int, _ int, _ func(func()), onSta
 	return nc
 }
 
-func (nc *NotchController) Start()                         { C.bbpNotchStart(nc.ptr) }
-func (nc *NotchController) Stop()                          { C.bbpNotchStop(nc.ptr) }
-func (nc *NotchController) SetCardDimensions(w int, h int) { C.bbpNotchSetCardDimensions(nc.ptr, C.int(w), C.int(h)) }
-func (nc *NotchController) SetPeekDimensions(w int, h int) { C.bbpNotchSetPeekDimensions(nc.ptr, C.int(w), C.int(h)) }
+func (nc *NotchController) Start() { C.bbpNotchStart(nc.ptr) }
+func (nc *NotchController) Stop()  { C.bbpNotchStop(nc.ptr) }
+func (nc *NotchController) SetCardDimensions(w int, h int) {
+	C.bbpNotchSetCardDimensions(nc.ptr, C.int(w), C.int(h))
+}
+func (nc *NotchController) SetPeekDimensions(w int, h int) {
+	C.bbpNotchSetPeekDimensions(nc.ptr, C.int(w), C.int(h))
+}
 func (nc *NotchController) SetPinned(pinned bool) {
 	v := 0
 	if pinned {
@@ -183,6 +187,9 @@ func (nc *NotchController) SetExpanded(open bool) {
 	}
 	C.bbpNotchSetExpanded(nc.ptr, C.int(v))
 }
+func (nc *NotchController) SuppressHoverUntilExit() {
+	C.bbpNotchSuppressHoverUntilExit(nc.ptr)
+}
 func (nc *NotchController) SetOverlayInteractive(active bool) {
 	v := 0
 	if active {
@@ -195,8 +202,8 @@ func (nc *NotchController) SetArcZone(wingW int, wingH int) {
 }
 
 func StyleNotchCanvas(_ unsafe.Pointer, _ int, _ int) {}
-func StartDrag(hwnd unsafe.Pointer)                    { C.bbpStartDrag(hwnd) }
-func Minimize(hwnd unsafe.Pointer)                     { C.bbpMinimizeWindow(hwnd) }
+func StartDrag(hwnd unsafe.Pointer)                   { C.bbpStartDrag(hwnd) }
+func Minimize(hwnd unsafe.Pointer)                    { C.bbpMinimizeWindow(hwnd) }
 
 func PickOpenImageFile(hwnd unsafe.Pointer) (string, bool) {
 	cPath := C.bbpPickOpenImageFile(hwnd)
@@ -236,6 +243,18 @@ func PickSaveImageFile(hwnd unsafe.Pointer, suggestedName string, ext string) (s
 	defer C.free(unsafe.Pointer(cExt))
 
 	cPath := C.bbpPickSaveImageFile(hwnd, cName, cExt)
+	if cPath == nil {
+		return "", false
+	}
+	defer C.free(unsafe.Pointer(cPath))
+	return C.GoString(cPath), true
+}
+
+func PickSavePDFFile(hwnd unsafe.Pointer, suggestedName string) (string, bool) {
+	cName := C.CString(suggestedName)
+	defer C.free(unsafe.Pointer(cName))
+
+	cPath := C.bbpPickSavePDFFile(hwnd, cName)
 	if cPath == nil {
 		return "", false
 	}

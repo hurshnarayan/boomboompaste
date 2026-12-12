@@ -3640,15 +3640,60 @@ html:not(.platform-mac) .notch-card.expanded {
 .settings-key-feedback {
   font-size: 11px;
   color: #A7F3D0;
-  transition: opacity 0.4s ease;
+}
+
+.billing-inline-feedback:not(.hidden):not(.fading),
+.bill-checkout-note:not(.hidden):not(.fading) {
+  animation: billingFeedbackEnter 280ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
 .settings-key-feedback.fading {
-  opacity: 0;
+  animation: billingFeedbackExit 360ms cubic-bezier(0.4, 0, 0.8, 0.3) both;
+  pointer-events: none;
+}
+
+.billing-inline-feedback.fading {
+  animation: billingFeedbackExit 360ms cubic-bezier(0.4, 0, 0.8, 0.3) both;
+}
+
+@keyframes billingFeedbackEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes billingFeedbackExit {
+  to {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .billing-inline-feedback:not(.hidden),
+  .bill-checkout-note:not(.hidden),
+  .settings-key-feedback.fading {
+    animation-duration: 1ms;
+  }
 }
 
 #billCheckoutFeedback:not(.err) {
   color: #93C5FD;
+}
+
+#accPlanFeedback:not(.err),
+#billInvoiceFeedback:not(.err) {
+  color: #93C5FD;
+}
+
+.billing-inline-feedback {
+  display: block;
+  margin: 8px 2px 0;
 }
 
 .settings-key-feedback.err {

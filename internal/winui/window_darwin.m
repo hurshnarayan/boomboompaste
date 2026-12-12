@@ -56,6 +56,7 @@ static void bbpRunOnMainSync(void (^block)(void)) {
 @property (nonatomic, assign) BOOL modalOpen;
 @property (nonatomic, assign) BOOL overlayInteractive;
 @property (nonatomic, assign) BOOL clickThrough;
+@property (nonatomic, assign) BOOL suppressHoverUntilExit;
 @property (nonatomic, assign) BOOL hotkeyRegistered;
 @property (nonatomic, assign) EventHotKeyRef pasteHotKeyRef;
 @property (nonatomic, strong) NSTimer *pollTimer;
@@ -321,6 +322,10 @@ static OSStatus bbpHotKeyCarbonCallback(EventHandlerCallRef nextHandler, EventRe
 		[self setPasteHotKeyActive:NO];
 		self.leaveSince = nil;
 		BOOL suppressHover = (self.suppressHoverUntil && [[NSDate date] compare:self.suppressHoverUntil] == NSOrderedAscending);
+		if (self.suppressHoverUntilExit) {
+			if (!inNotch) self.suppressHoverUntilExit = NO;
+			suppressHover = YES;
+		}
 		if (inNotch && !suppressHover) {
 			[self setExpandedState:YES];
 		}
@@ -396,11 +401,12 @@ static NSString *bbpBridgeScript(void) {
 		"  'bbpSelectBatchJob','bbpRemoveBatchJob','bbpClearBatchDone','bbpCancelBatch',"
 		"  'bbpCopyBatchJob','bbpSaveBatchJob','bbpRevealBatchJob','bbpSaveAllBatch',"
 		"  'bbpSetArcZone',"
-		"  'bbpGetAccountState','bbpSendAuthCode','bbpVerifyAuthCode','bbpActivateLicense',"
+		"  'bbpGetAccountState','bbpCreateDodoCustomerPortalSession','bbpDownloadDodoInvoice',"
+		"  'bbpSendAuthCode','bbpVerifyAuthCode','bbpActivateLicense',"
 		"  'bbpSignOut','bbpDeleteAccountData','bbpUpdateSettings','bbpOpenExternalURL',"
 		"  'bbpStartBrowserSignIn','bbpStartGoogleSignIn',"
 		"  'bbpWindowDrag','bbpWindowMinimize','bbpWindowClose',"
-		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetPeekSize','bbpSetInteractionLock','bbpSetExpanded','bbpSetOverlayInteractive'"
+		"  'bbpSetAlwaysOnTop','bbpResize','bbpSetPeekSize','bbpSetInteractionLock','bbpSetExpanded','bbpSuppressHoverUntilExit','bbpSetOverlayInteractive'"
 		"];"
 		"for (const name of names) {"
 		"  window[name] = function(...args) {"
@@ -714,6 +720,16 @@ void bbpNotchSetExpanded(void *winPtr, int open) {
 	});
 }
 
+void bbpNotchSuppressHoverUntilExit(void *winPtr) {
+	(void)winPtr;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!gDelegate) return;
+		gDelegate.suppressHoverUntilExit = YES;
+		gDelegate.startupUntil = nil;
+		[gDelegate setExpandedState:NO];
+	});
+}
+
 void bbpNotchSetOverlayInteractive(void *winPtr, int active) {
 	(void)winPtr;
 	dispatch_async(dispatch_get_main_queue(), ^{
@@ -897,6 +913,25 @@ char *bbpPickSaveImageFile(void *winPtr, const char *suggestedName, const char *
 				if (ut) {
 					[panel setAllowedContentTypes:@[ut]];
 				}
+			}
+		}
+		return panel;
+	});
+}
+
+char *bbpPickSavePDFFile(void *winPtr, const char *suggestedName) {
+	(void)winPtr;
+	NSString *nameStr = suggestedName ? [NSString stringWithUTF8String:suggestedName] : @"";
+	return bbpRunSaveOrOpenPanel(^NSSavePanel *{
+		NSSavePanel *panel = [NSSavePanel savePanel];
+		[panel setTitle:@"Save Invoice PDF"];
+		if ([nameStr length] > 0) {
+			[panel setNameFieldStringValue:nameStr];
+		}
+		if (@available(macOS 11.0, *)) {
+			UTType *pdfType = [UTType typeWithFilenameExtension:@"pdf"];
+			if (pdfType) {
+				[panel setAllowedContentTypes:@[pdfType]];
 			}
 		}
 		return panel;

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -59,8 +60,23 @@ type dodoProductItem struct {
 }
 
 type dodoCustomer struct {
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	CustomerID string `json:"customer_id,omitempty"`
+	Email      string `json:"email"`
+	Name       string `json:"name"`
+}
+
+type dodoInvoicePayment struct {
+	PaymentID string `json:"payment_id"`
+	Status    string `json:"status"`
+}
+
+type dodoInvoiceResponse struct {
+	Customer dodoCustomer         `json:"customer"`
+	Payments []dodoInvoicePayment `json:"payments"`
+}
+
+type dodoCustomerPortalSessionResponse struct {
+	Link string `json:"link"`
 }
 
 type dodoCheckoutSessionRequest struct {
@@ -282,6 +298,217 @@ func (d *dodoPayments) subscription(ctx context.Context, subscriptionID string) 
 	var subscription dodoSubscriptionResponse
 	err := d.request(ctx, http.MethodGet, "/subscriptions/"+url.PathEscape(subscriptionID), nil, &subscription)
 	return subscription, err
+}
+
+func (d *dodoPayments) invoice(ctx context.Context, invoiceID string) (dodoInvoiceResponse, error) {
+	var invoice dodoInvoiceResponse
+	if !validDodoID(invoiceID) {
+		return invoice, errors.New("invalid Dodo invoice ID")
+	}
+	err := d.request(ctx, http.MethodGet, "/billing/invoices/"+url.PathEscape(invoiceID), nil, &invoice)
+	return invoice, err
+}
+
+func (d *dodoPayments) paymentIDForInvoice(ctx context.Context, invoice InvoiceItem) (string, error) {
+	paymentID := strings.TrimSpace(invoice.PaymentID)
+	if paymentID == "" && strings.HasPrefix(invoice.ID, "pay_") {
+		paymentID = invoice.ID
+	}
+	if paymentID != "" {
+		if !validDodoID(paymentID) || !strings.HasPrefix(paymentID, "pay_") {
+			return "", errors.New("invoice has an invalid Dodo payment ID")
+		}
+		return paymentID, nil
+	}
+	if !strings.HasPrefix(invoice.ID, "inv_") || !validDodoID(invoice.ID) {
+		return "", errors.New("no Dodo payment is associated with this invoice")
+	}
+	details, err := d.invoice(ctx, invoice.ID)
+	if err != nil {
+		return "", fmt.Errorf("find payment for Dodo invoice: %w", err)
+	}
+	for _, payment := range details.Payments {
+		if payment.Status == "" || strings.EqualFold(payment.Status, "succeeded") {
+			if validDodoID(payment.PaymentID) && strings.HasPrefix(payment.PaymentID, "pay_") {
+				return payment.PaymentID, nil
+			}
+		}
+	}
+	return "", errors.New("Dodo invoice has no successful payment to download")
+}
+
+func (d *dodoPayments) paymentInvoicePDF(ctx context.Context, paymentID string) ([]byte, error) {
+	if d == nil || d.client == nil || d.apiKey == "" || d.baseURL == "" || d.mode != "test" {
+		return nil, errors.New("Dodo Payments test mode is not configured")
+	}
+	if !validDodoID(paymentID) || !strings.HasPrefix(paymentID, "pay_") {
+		return nil, errors.New("invalid Dodo payment ID")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		strings.TrimRight(d.baseURL, "/")+"/invoices/payments/"+url.PathEscape(paymentID), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create Dodo invoice request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+d.apiKey)
+	req.Header.Set("Accept", "application/pdf")
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("contact Dodo Payments for invoice: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		if readErr != nil {
+			return nil, fmt.Errorf("read Dodo invoice error: %w", readErr)
+		}
+		var providerError struct {
+			Message string `json:"message"`
+			Error   string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &providerError)
+		message := strings.TrimSpace(providerError.Message)
+		if message == "" {
+			message = strings.TrimSpace(providerError.Error)
+		}
+		if message == "" {
+			message = "request rejected"
+		}
+		return nil, &dodoHTTPError{statusCode: resp.StatusCode, message: message}
+	}
+	const maxInvoiceBytes = 25 << 20
+	pdf, err := io.ReadAll(io.LimitReader(resp.Body, maxInvoiceBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Dodo invoice PDF: %w", err)
+	}
+	if len(pdf) > maxInvoiceBytes {
+		return nil, errors.New("Dodo invoice PDF exceeds the 25 MB download limit")
+	}
+	if len(pdf) < 5 || string(pdf[:5]) != "%PDF-" {
+		return nil, errors.New("Dodo returned an invalid invoice PDF")
+	}
+	return pdf, nil
+}
+
+func (d *dodoPayments) createCustomerPortalSession(ctx context.Context, customerID string) (string, error) {
+	if d == nil || d.mode != "test" {
+		return "", errors.New("Dodo customer portal is available only in test mode for this desktop build")
+	}
+	if !validDodoID(customerID) || !strings.HasPrefix(customerID, "cus_") {
+		return "", errors.New("invalid Dodo customer ID")
+	}
+	var response dodoCustomerPortalSessionResponse
+	endpoint := "/customers/" + url.PathEscape(customerID) + "/customer-portal/session"
+	if err := d.request(ctx, http.MethodPost, endpoint, nil, &response); err != nil {
+		return "", fmt.Errorf("create Dodo customer portal session: %w", err)
+	}
+	if !d.validCustomerPortalURL(response.Link) {
+		return "", errors.New("Dodo returned an unexpected customer portal URL")
+	}
+	return response.Link, nil
+}
+
+func (d *dodoPayments) validCustomerPortalURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	return d != nil && d.mode == "test" && u.Hostname() == "test.customer.dodopayments.com"
+}
+
+func (a *App) CreateDodoCustomerPortalSession() (string, error) {
+	a.mu.RLock()
+	account := a.account
+	a.mu.RUnlock()
+	if !account.SignedIn {
+		return "", errors.New("sign in before opening Dodo billing")
+	}
+	if a.dodo == nil {
+		return "", errors.New("Dodo Payments is not configured")
+	}
+	ctx := context.Background()
+	customerID := strings.TrimSpace(account.DodoCustomerID)
+	if customerID == "" {
+		var err error
+		customerID, err = a.findDodoCustomerID(ctx, account)
+		if err != nil {
+			return "", err
+		}
+		a.mu.Lock()
+		if !a.account.SignedIn || !strings.EqualFold(a.account.Email, account.Email) {
+			a.mu.Unlock()
+			return "", errors.New("the signed-in account changed; reopen Billing and try again")
+		}
+		if a.account.DodoCustomerID != "" && a.account.DodoCustomerID != customerID {
+			a.mu.Unlock()
+			return "", errors.New("Dodo customer does not match the signed-in account")
+		}
+		previous := a.account.DodoCustomerID
+		a.account.DodoCustomerID = customerID
+		if err := a.savePersistedStateLocked(); err != nil {
+			a.account.DodoCustomerID = previous
+			a.mu.Unlock()
+			return "", fmt.Errorf("save Dodo customer link: %w", err)
+		}
+		a.mu.Unlock()
+	}
+	return a.dodo.createCustomerPortalSession(ctx, customerID)
+}
+
+func (a *App) findDodoCustomerID(ctx context.Context, account AccountState) (string, error) {
+	var lookupErr error
+	if account.SubscriptionID != "" {
+		subscription, err := a.dodo.subscription(ctx, account.SubscriptionID)
+		if err != nil {
+			lookupErr = err
+		} else if subscription.SubscriptionID != account.SubscriptionID ||
+			!strings.EqualFold(strings.TrimSpace(subscription.Customer.Email), strings.TrimSpace(account.Email)) {
+			lookupErr = errors.New("Dodo subscription does not match the signed-in account")
+		} else if validDodoCustomerID(subscription.Customer.CustomerID) {
+			return subscription.Customer.CustomerID, nil
+		} else {
+			lookupErr = errors.New("Dodo subscription did not include a valid customer ID")
+		}
+	}
+	for _, invoice := range account.Invoices {
+		if paymentID := strings.TrimSpace(invoice.PaymentID); paymentID != "" ||
+			strings.HasPrefix(invoice.ID, "pay_") {
+			if paymentID == "" {
+				paymentID = invoice.ID
+			}
+			if !validDodoID(paymentID) || !strings.HasPrefix(paymentID, "pay_") {
+				lookupErr = errors.New("invoice contains an invalid Dodo payment ID")
+			} else {
+				payment, err := a.dodo.payment(ctx, paymentID)
+				if err != nil {
+					lookupErr = err
+				} else if strings.EqualFold(strings.TrimSpace(payment.Customer.Email), strings.TrimSpace(account.Email)) &&
+					validDodoCustomerID(payment.Customer.CustomerID) {
+					return payment.Customer.CustomerID, nil
+				} else {
+					lookupErr = errors.New("Dodo payment does not match the signed-in account")
+				}
+			}
+		}
+		if strings.HasPrefix(invoice.ID, "inv_") && validDodoID(invoice.ID) {
+			details, err := a.dodo.invoice(ctx, invoice.ID)
+			if err != nil {
+				lookupErr = err
+			} else if strings.EqualFold(strings.TrimSpace(details.Customer.Email), strings.TrimSpace(account.Email)) &&
+				validDodoCustomerID(details.Customer.CustomerID) {
+				return details.Customer.CustomerID, nil
+			} else {
+				lookupErr = errors.New("Dodo invoice does not match the signed-in account")
+			}
+		}
+	}
+	if lookupErr != nil {
+		return "", fmt.Errorf("look up Dodo customer: %w", lookupErr)
+	}
+	return "", errors.New("could not find a Dodo customer for this account; complete a Dodo purchase first")
+}
+
+func validDodoCustomerID(customerID string) bool {
+	return strings.HasPrefix(customerID, "cus_") && validDodoID(customerID)
 }
 
 func newDodoState() (string, error) {
@@ -603,6 +830,9 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	if pending.status == "succeeded" {
 		return "succeeded", nil
 	}
+	if !a.account.SignedIn || !strings.EqualFold(strings.TrimSpace(a.account.Email), expected.email) {
+		return "", errors.New("the signed-in account does not match this checkout")
+	}
 	oldAccount := a.account
 	a.account.Plan = pending.plan
 	a.account.PlanStatus = "active"
@@ -613,6 +843,9 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 	a.account.SeatsMax = 1
 	a.account.SubscriptionID = ""
 	a.account.PlanExpiresAt = ""
+	if validDodoCustomerID(payment.Customer.CustomerID) {
+		a.account.DodoCustomerID = payment.Customer.CustomerID
+	}
 	switch pending.plan {
 	case "pro":
 		a.account.PriceLabel = "$15"
@@ -634,10 +867,11 @@ func (a *App) confirmDodoPayment(ctx context.Context, state string, paymentID st
 		createdAt = time.Now()
 	}
 	a.account.Invoices = append(a.account.Invoices, InvoiceItem{
-		ID:     invoiceID,
-		Date:   createdAt.Format("Jan 2, 2006"),
-		Status: "paid",
-		Amount: amount,
+		ID:        invoiceID,
+		PaymentID: payment.PaymentID,
+		Date:      createdAt.Format("Jan 2, 2006"),
+		Status:    "paid",
+		Amount:    amount,
 	})
 	if err := a.savePersistedStateLocked(); err != nil {
 		a.account = oldAccount
@@ -769,7 +1003,8 @@ func (a *App) handleDodoCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := a.startDodoCheckout(input.Plan)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		log.Printf("start Dodo checkout: %v", err)
+		http.Error(w, "We couldn't start checkout right now. Please try again later.", http.StatusBadGateway)
 		return
 	}
 	writeDodoJSON(w, result)
@@ -787,7 +1022,7 @@ func (a *App) handleDodoCheckoutStatus(w http.ResponseWriter, r *http.Request) {
 		r.URL.Query().Get("payment_id"),
 	)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		http.Error(w, "We couldn't check your payment status. Please try again shortly.", http.StatusBadGateway)
 		return
 	}
 	writeDodoJSON(w, status)
@@ -809,7 +1044,8 @@ func (a *App) handleDodoReturn(w http.ResponseWriter, r *http.Request) {
 	message := dodoReturnMessage(status)
 	if verificationErr != nil {
 		status = "error"
-		message = "We could not verify your payment: " + verificationErr.Error()
+		log.Printf("verify Dodo payment return: %v", verificationErr)
+		message = "We couldn't verify your payment. Please return to Sizzie and check your billing status before trying again."
 	} else {
 		status = dodoReturnStatus(checkout.Status)
 		message = dodoReturnMessage(status)
@@ -866,8 +1102,7 @@ main{min-height:calc(100vh - 76px);display:grid;place-items:center;padding:24px}
     try {
       const response = await fetch("/billing/status" + window.location.search, {cache: "no-store"});
       if (!response.ok) {
-        const detail = (await response.text()).trim();
-        throw new Error(detail || "Status request failed (" + response.status + ")");
+        throw new Error("Payment status request failed");
       }
       const result = await response.json();
       const status = String(result.status || "").toLowerCase();
@@ -876,14 +1111,13 @@ main{min-height:calc(100vh - 76px);display:grid;place-items:center;padding:24px}
       } else if (status === "cancelled" || status === "canceled") {
         show("cancelled", "Checkout cancelled.", "Checkout was cancelled. No payment was confirmed.", false);
       } else if (status === "failed" || status === "expired" || status === "error") {
-        show("error", "Payment needs attention.", "Dodo could not confirm this payment. Check your billing status in Sizzie before trying again.", false);
+        show("error", "Payment needs attention.", "We couldn't confirm this payment. Check your Billing page before trying again.", false);
       } else {
         show("pending", "Confirming your payment…", "We are checking your payment with Dodo Payments. This page will update automatically.", false);
         window.setTimeout(check, 1800);
       }
-    } catch (err) {
-      const detail = String(err && err.message ? err.message : "The payment status could not be loaded.");
-      show("error", "We couldn’t verify your payment.", detail + " Check again, or return to Sizzie and check billing status.", true);
+    } catch {
+      show("error", "We couldn’t verify your payment.", "Please check your billing status in Sizzie before trying again.", true);
     }
   };
   retry.addEventListener("click", check);
@@ -926,7 +1160,7 @@ func dodoReturnMessage(status string) string {
 	case "cancelled":
 		return "Checkout was cancelled. No payment was confirmed."
 	case "error":
-		return "Dodo could not confirm this payment. Check your billing status in Sizzie before trying again."
+		return "We couldn't confirm this payment. Please check your Billing page before trying again."
 	default:
 		return "We are checking your payment with Dodo Payments. This page will update automatically."
 	}
