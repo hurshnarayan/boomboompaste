@@ -3389,16 +3389,6 @@ html:not(.platform-mac) .notch-card.expanded {
     0 10px 26px -20px rgba(43, 134, 255, 0.14);
 }
 
-.settings-card-pro {
-  background:
-    linear-gradient(180deg, rgba(43, 118, 235, 0.13) 0%, rgba(18, 38, 68, 0.24) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.026) 42%, rgba(255, 255, 255, 0.02) 100%);
-  border-color: rgba(125, 180, 252, 0.22);
-  box-shadow:
-    inset 0 1px 0 rgba(191, 219, 254, 0.08),
-    0 10px 26px -20px rgba(43, 134, 255, 0.28);
-}
-
 .settings-card-grouped {
   padding: 0;
   overflow: hidden;
@@ -3746,6 +3736,7 @@ html:not(.platform-mac) .notch-card.expanded {
 .invoice-dl-btn {
   width: 28px;
   height: 28px;
+  padding: 0;
 }
 
 .invoice-dl-btn .material-symbols-rounded {

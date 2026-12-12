@@ -3532,7 +3532,7 @@ function renderAccountAndBilling() {
     el.billActionSub.textContent = isPro
       ? isAnnualPro
         ? "Auto-renews yearly · 1 device. Upgrade to Pro Lifetime for a one-time $50 purchase."
-        : "To change your license key or plan, use the controls below."
+        : "License active on this device."
       : "Pro is $15/year and auto-renews. Pro Lifetime is $50 once. Each plan is limited to 1 device.";
   }
   if (el.btnBillCheckout) {
@@ -3542,9 +3542,13 @@ function renderAccountAndBilling() {
   if (el.btnBillLifetime) {
     el.btnBillLifetime.textContent = isAnnualPro ? "Upgrade · $50" : "Pro Lifetime · $50";
     el.btnBillLifetime.classList.toggle("hidden", isLifetime);
+    el.btnBillLifetime.classList.toggle("glossy-pill-btn", isAnnualPro);
+    el.btnBillLifetime.classList.toggle("glass-pill", !isAnnualPro);
   }
   if (el.btnBillToggleKey) {
-    el.btnBillToggleKey.textContent = isPro ? "Change key" : "Enter key";
+    el.btnBillToggleKey.textContent = "Enter key";
+    el.btnBillToggleKey.classList.toggle("hidden", isPro);
+    if (isPro && el.billKeyDrawer) el.billKeyDrawer.classList.add("hidden");
   }
   if (el.billMethodTitle) {
     el.billMethodTitle.textContent = acc.paymentMethod || "No payment method linked";
@@ -3577,7 +3581,7 @@ function renderAccountAndBilling() {
           </div>
           <div class="invoice-right">
             <span class="invoice-amount">${inv.amount}</span>
-            <button type="button" class="icon-btn glass-btn invoice-dl-btn" data-receipt-url="${inv.receiptUrl || CHECKOUT_PRO_URL}" title="Open receipt">
+            <button type="button" class="glossy-pill-btn invoice-dl-btn" data-receipt-url="${inv.receiptUrl || CHECKOUT_PRO_URL}" title="Open receipt">
               <span class="material-symbols-rounded">arrow_downward</span>
             </button>
           </div>
