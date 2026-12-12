@@ -423,6 +423,15 @@ html:not(.platform-mac) .notch-card.expanded {
   color: var(--text-secondary);
 }
 
+.peek-done-sub.peek-code {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  margin-right: -0.24em;
+  color: #9EC1FF;
+  font-variant-numeric: tabular-nums;
+}
+
 .thinking-dots {
   display: inline-flex;
   align-items: center;

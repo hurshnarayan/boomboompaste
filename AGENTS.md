@@ -1,9 +1,3 @@
-# Agent rules
-
-## Explicit approval
-- Any listed action that requires approval may proceed only when the user explicitly asks for that action.
-- The user may explicitly approve an action in the current or a later instruction; otherwise, stop and ask before proceeding.
-
 # Git rules
 
 ## Commits
