@@ -6,6 +6,7 @@ const NAV_LINKS = [
   { href: '#walkthrough-rule', label: 'workflow', icon: 'fa-solid fa-bolt' },
   { href: '#walkthrough-upscayl', label: 'upscayl', icon: 'fa-solid fa-wand-magic-sparkles' },
   { href: '#privacy', label: 'privacy', icon: 'fa-solid fa-shield-halved' },
+  { href: '/pricing/', label: 'pricing', icon: 'fa-solid fa-tag' },
   { href: '#faq', label: 'faq', icon: 'fa-regular fa-circle-question' },
 ]
 
@@ -34,6 +35,10 @@ export default function TopBar() {
 
   const jumpTo = (href) => {
     setDeckOpen(false)
+    if (href.startsWith('/')) {
+      window.location.assign(href)
+      return
+    }
     const target = document.querySelector(href)
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
@@ -61,7 +66,7 @@ export default function TopBar() {
                 window.scrollTo({ top: 0, behavior: 'smooth' })
               }}
             >
-              <span className="brand-word">boomboompaste</span>
+              <span className="brand-word">Sizzie</span>
             </a>
 
             <nav className="topbar-nav" aria-label="Primary">
@@ -102,7 +107,7 @@ export default function TopBar() {
                 jumpTo('#showreel')
               }}
             >
-              get boomboompaste
+              get Sizzie
             </a>
 
             <button

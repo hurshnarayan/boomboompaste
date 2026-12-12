@@ -27,10 +27,10 @@ export default function FooterMatrix() {
       <div className="footer-grid">
         <div className="footer-brand-col">
           <div className="brand-lockup">
-            <span className="brand-word">boomboompaste</span>
+            <span className="brand-word">Sizzie</span>
           </div>
           <p className="footer-pitch">
-            drop any image, get exactly what the website wants, and it never leaves your computer.
+            drop an image, get exactly what the website wants, and keep it on your computer.
           </p>
         </div>
 
@@ -42,17 +42,19 @@ export default function FooterMatrix() {
         </div>
 
         <div className="footer-col">
-          <h5>tech stack</h5>
-          <span>go + webview2</span>
-          <span>real-esrgan ncnn</span>
-          <span>react 19 + vite</span>
+          <h5>legal</h5>
+          <a href="/pricing/">pricing</a>
+          <a href="/terms/">terms of service</a>
+          <a href="/privacy/">privacy policy</a>
+          <a href="/refunds/">refunds &amp; cancellations</a>
+          <a href="/contact/">contact</a>
         </div>
 
         <div className="footer-col">
-          <h5>promise</h5>
-          <a href="#privacy">100% offline</a>
-          <a href="#faq">zero accounts</a>
-          <span>images only, polished</span>
+          <h5>how it works</h5>
+          <a href="#privacy">local image processing</a>
+          <a href="#faq">image files stay on-device</a>
+          <span>Dodo checkout when available</span>
         </div>
       </div>
 
@@ -76,7 +78,7 @@ export default function FooterMatrix() {
           )}
         </div>
 
-        <div className="keycap-matrix" role="group" aria-label="Interactive BoomBoomPaste keycaps">
+        <div className="keycap-matrix" role="group" aria-label="Interactive Sizzie keycaps">
           {KEYCAP_LETTERS.map((item, idx) => (
             <button
               type="button"
@@ -92,9 +94,9 @@ export default function FooterMatrix() {
       </div>
 
       <div className="footer-bottom">
-        <span>boomboompaste · windows 11 desktop + web lab</span>
+        <span>Sizzie · desktop image studio</span>
         <span>
-          <i className="fa-solid fa-lock" /> 0 bytes uploaded · free forever
+          <i className="fa-solid fa-lock" /> image files stay on your device
         </span>
       </div>
     </footer>

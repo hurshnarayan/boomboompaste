@@ -199,7 +199,7 @@ export default function FeatureWalkthroughs() {
 
           <h2>finally skip the resizer websites</h2>
           <p>
-            the usual way means hunting for an ad-filled site, uploading your photo, guessing quality sliders, downloading, and still getting rejected. with boomboompaste, paste your image, type one line, and press enter — the finished file lands straight on your clipboard.
+            the usual way means hunting for an ad-filled site, uploading your photo, guessing quality sliders, downloading, and still getting rejected. with Sizzie, paste your image, type one line, and press enter — the finished file lands straight on your clipboard.
           </p>
         </div>
 
@@ -302,7 +302,7 @@ export default function FeatureWalkthroughs() {
 
           <h2>upscayl first, then shrink</h2>
           <p>
-            normal resizers squeeze a low-res photo and accept the mushy pixels. boomboompaste runs upscayl (real-esrgan) on your graphics card first, then crops and compresses — so a tiny 34 KB file still looks razor sharp.
+            normal resizers squeeze a low-res photo and accept the mushy pixels. Sizzie runs upscayl (real-esrgan) on your graphics card first, then crops and compresses — so a tiny 34 KB file still looks razor sharp.
           </p>
         </div>
       </div>
@@ -331,13 +331,13 @@ export default function FeatureWalkthroughs() {
             </div>
             <div className="bubble-reply">
               <i className="fa-solid fa-lock" />
-              <span>verified on disk · free forever</span>
+              <span>verified on disk · image files stay local</span>
             </div>
           </div>
 
           <h2>double-checked before you paste</h2>
           <p>
-            boomboompaste targets your exact KB window, checks output dimensions and format, and prints clear confirmation like &ldquo;200×230 ok, 34 KB ok&rdquo;. personal ids, signatures, and photos stay on your pc from start to finish.
+            Sizzie targets your exact KB window, checks output dimensions and format, and prints clear confirmation like &ldquo;200×230 ok, 34 KB ok&rdquo;. personal ids, signatures, and photos stay on your pc from start to finish.
           </p>
         </div>
 
