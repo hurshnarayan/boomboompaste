@@ -4009,6 +4009,11 @@ function wireSettingsAndAuthEvents() {
         (acc.plan === "pro" || acc.plan === "lifetime" || acc.plan === "studio");
       if (isPro && acc.signedIn) {
         setBillingInlineMessage(el.accPlanFeedback, "");
+        if (state.expanded) {
+          window.__setNotchExpanded(false);
+          await window.bbpSetExpanded(false).catch(() => {});
+          await waitForCollapseFlush();
+        }
         await openDodoCustomerPortal(
           (message) => setBillingInlineMessage(el.accPlanFeedback, message, true),
           el.btnAccPrimaryCta,
